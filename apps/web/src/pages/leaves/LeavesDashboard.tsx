@@ -72,7 +72,7 @@ export default function LeavesDashboard() {
 
   const employeesQuery = useQuery({
     queryKey: ['employees-list-leaves'],
-    queryFn: () => api<{ id: string; firstName: string; lastName: string; employeeNumber: string }[]>('/employees?limit=200'),
+    queryFn: () => api<{ id: string; firstName: string; lastName: string; employeeNo: string }[]>('/employees?limit=200'),
     enabled: leavesEnabled && isHrAdmin && showAllocateModal,
   });
 
@@ -651,7 +651,7 @@ export default function LeavesDashboard() {
                   <option value="">Select employee...</option>
                   {(employeesQuery.data ?? []).map((emp) => (
                     <option key={emp.id} value={emp.id}>
-                      {emp.lastName}, {emp.firstName} ({emp.employeeNumber})
+                      {emp.lastName}, {emp.firstName} ({emp.employeeNo})
                     </option>
                   ))}
                 </select>

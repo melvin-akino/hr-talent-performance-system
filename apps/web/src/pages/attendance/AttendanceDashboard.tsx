@@ -262,7 +262,7 @@ export default function AttendanceDashboard() {
   // 9. Fetch Employees (for Manual DTR & Batch Roster)
   const employeesQuery = useQuery({
     queryKey: ['attendance-employees'],
-    queryFn: () => api<{ id: string; employeeNumber: string; firstName: string; lastName: string }[]>('/employees?limit=200'),
+    queryFn: () => api<{ id: string; employeeNo: string; firstName: string; lastName: string }[]>('/employees?limit=200'),
     enabled: attendanceEnabled && (showManualDtrModal || showRosterModal),
   });
 
@@ -880,7 +880,7 @@ export default function AttendanceDashboard() {
                   style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }}>
                   <option value="">Select employee...</option>
                   {(employeesQuery.data ?? []).map((emp) => (
-                    <option key={emp.id} value={emp.id}>{emp.lastName}, {emp.firstName} ({emp.employeeNumber})</option>
+                    <option key={emp.id} value={emp.id}>{emp.lastName}, {emp.firstName} ({emp.employeeNo})</option>
                   ))}
                 </select>
               </div>
@@ -950,7 +950,7 @@ export default function AttendanceDashboard() {
                   onChange={(e) => setRosterForm({ ...rosterForm, employeeIds: Array.from(e.target.selectedOptions, (o) => o.value) })}
                   style={{ width: '100%', padding: '6px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }}>
                   {(employeesQuery.data ?? []).map((emp) => (
-                    <option key={emp.id} value={emp.id}>{emp.lastName}, {emp.firstName} ({emp.employeeNumber})</option>
+                    <option key={emp.id} value={emp.id}>{emp.lastName}, {emp.firstName} ({emp.employeeNo})</option>
                   ))}
                 </select>
               </div>

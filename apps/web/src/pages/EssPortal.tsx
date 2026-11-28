@@ -139,7 +139,7 @@ export default function EssPortal() {
 
   const employeesForDocs = useQuery({
     queryKey: ['ess', 'employees-docs'],
-    queryFn: () => api<{ id: string; employeeNumber: string; firstName: string; lastName: string }[]>('/employees?limit=200'),
+    queryFn: () => api<{ id: string; employeeNo: string; firstName: string; lastName: string }[]>('/employees?limit=200'),
     enabled: activeTab === 'documents' && isHr,
   });
 
@@ -671,7 +671,7 @@ export default function EssPortal() {
                   <option value="">All Employees (Org-Wide Policy)</option>
                   {(employeesForDocs.data ?? []).map((emp) => (
                     <option key={emp.id} value={emp.id}>
-                      {emp.lastName}, {emp.firstName} ({emp.employeeNumber})
+                      {emp.lastName}, {emp.firstName} ({emp.employeeNo})
                     </option>
                   ))}
                 </select>
