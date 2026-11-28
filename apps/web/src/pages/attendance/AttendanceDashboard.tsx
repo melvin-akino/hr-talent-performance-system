@@ -189,6 +189,15 @@ export default function AttendanceDashboard() {
     reason: '',
   });
 
+  // Shift Swap Modal state
+  const [showSwapModal, setShowSwapModal] = useState(false);
+  const [swapForm, setSwapForm] = useState({
+    targetEmployeeId: '',
+    requesterDate: new Date().toISOString().slice(0, 10),
+    targetDate: new Date().toISOString().slice(0, 10),
+    reason: '',
+  });
+
   const attendanceEnabled = me.data?.features?.feature_time_attendance ?? false;
 
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -259,11 +268,11 @@ export default function AttendanceDashboard() {
     enabled: attendanceEnabled && activeTab === 'meal-vouchers',
   });
 
-  // 9. Fetch Employees (for Manual DTR & Batch Roster)
+  // 9. Fetch Employees (for Manual DTR, Batch Roster & Shift Swap)
   const employeesQuery = useQuery({
     queryKey: ['attendance-employees'],
     queryFn: () => api<{ id: string; employeeNo: string; firstName: string; lastName: string }[]>('/employees?limit=200'),
-    enabled: attendanceEnabled && (showManualDtrModal || showRosterModal),
+    enabled: attendanceEnabled && (showManualDtrModal || showRosterModal || showSwapModal),
   });
 
   // 10. Fetch Shift Roster
@@ -425,6 +434,17 @@ export default function AttendanceDashboard() {
     mutationFn: (id: string) =>
       api(`/attendance/shift-swap/${id}/approve`, { method: 'POST' }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['shift-swaps'] }),
+  });
+
+  // Request Shift Swap Mutation
+  const requestSwapMutation = useMutation({
+    mutationFn: (data: typeof swapForm) =>
+      api('/attendance/shift-swap', { method: 'POST', body: data }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['shift-swaps'] });
+      setShowSwapModal(false);
+      setSwapForm((prev) => ({ ...prev, targetEmployeeId: '', reason: '' }));
+    },
   });
 
   // Create Holiday Mutation
@@ -1227,12 +1247,19 @@ export default function AttendanceDashboard() {
           borderRadius: '8px',
           padding: '20px',
         }}>
-          <h2 style={{ fontSize: '16px', fontWeight: 600, margin: '0 0 12px 0' }}>
-            Shift Swapping & Compensatory Time-Off (CTO)
-          </h2>
-          <p style={{ fontSize: '14.5px', color: 'var(--color-muted)', marginBottom: '20px' }}>
-            Allows employees to request mutual duty schedule swaps and utilize accumulated comp-off days.
-          </p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>
+                Shift Swapping &amp; Compensatory Time-Off (CTO)
+              </h2>
+              <p style={{ fontSize: '14.5px', color: 'var(--color-muted)', margin: '4px 0 0 0' }}>
+                Allows employees to request mutual duty schedule swaps and utilize accumulated comp-off days.
+              </p>
+            </div>
+            <button className="btn btn-primary btn-sm" onClick={() => setShowSwapModal(true)}>
+              + Request Shift Swap
+            </button>
+          </div>
 
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
@@ -1247,11 +1274,11 @@ export default function AttendanceDashboard() {
             </thead>
             <tbody>
               {swapsQuery.data && swapsQuery.data.length > 0 ? (
-                swapsQuery.data.map((sw) => (
+                swapsQuery.data.map((sw: any) => (
                   <tr key={sw.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>{sw.requestor_name}</td>
-                    <td style={{ padding: '10px 12px' }}>{sw.target_name}</td>
-                    <td style={{ padding: '10px 12px' }}>{sw.swap_date}</td>
+                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>{sw.requesterName || sw.requestor_name}</td>
+                    <td style={{ padding: '10px 12px' }}>{sw.targetName || sw.target_name}</td>
+                    <td style={{ padding: '10px 12px' }}>{sw.target_date ? String(sw.target_date).slice(0, 10) : sw.swap_date}</td>
                     <td style={{ padding: '10px 12px', color: 'var(--color-muted)' }}>{sw.reason || 'Personal matters'}</td>
                     <td style={{ padding: '10px 12px', textAlign: 'center' }}>
                       <Tag tone={sw.status === 'approved' ? 'accent' : 'neutral'}>
@@ -1280,6 +1307,50 @@ export default function AttendanceDashboard() {
               )}
             </tbody>
           </table>
+
+          {showSwapModal && (
+            <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
+              <div style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '460px' }}>
+                <h3 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px 0' }}>Request Shift Swap</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>Swap Partner (Reliever)</label>
+                    <select value={swapForm.targetEmployeeId} onChange={(e) => setSwapForm({ ...swapForm, targetEmployeeId: e.target.value })}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }}>
+                      <option value="">Select colleague...</option>
+                      {(employeesQuery.data ?? []).map((emp) => (
+                        <option key={emp.id} value={emp.id}>{emp.lastName}, {emp.firstName} ({emp.employeeNo})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>Your Shift Date</label>
+                      <input type="date" value={swapForm.requesterDate} onChange={(e) => setSwapForm({ ...swapForm, requesterDate: e.target.value })}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }} />
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>Partner Shift Date</label>
+                      <input type="date" value={swapForm.targetDate} onChange={(e) => setSwapForm({ ...swapForm, targetDate: e.target.value })}
+                        style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }} />
+                    </div>
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>Reason</label>
+                    <input type="text" value={swapForm.reason} onChange={(e) => setSwapForm({ ...swapForm, reason: e.target.value })} placeholder="Reason for shift swap"
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }} />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '18px' }}>
+                  <button className="btn btn-ghost" onClick={() => setShowSwapModal(false)}>Cancel</button>
+                  <button className="btn btn-primary" disabled={!swapForm.targetEmployeeId || requestSwapMutation.isPending}
+                    onClick={() => requestSwapMutation.mutate(swapForm)}>
+                    {requestSwapMutation.isPending ? 'Submitting...' : 'Submit Swap Request'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
