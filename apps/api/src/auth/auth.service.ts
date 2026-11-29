@@ -17,6 +17,8 @@ export interface TenantFeatures {
   feature_ph_payroll: boolean;
   feature_bank_disbursement: boolean;
   feature_bir_statutory_gen: boolean;
+  package_preset?: string;
+  hidden_menu_items?: string[];
 }
 
 @Injectable()
@@ -170,7 +172,8 @@ export class AuthService {
         `SELECT feature_core_hr, feature_performance, feature_kpis,
                 feature_peer_reviews, feature_competencies_pip,
                 feature_leave_management, feature_time_attendance,
-                feature_ph_payroll, feature_bank_disbursement, feature_bir_statutory_gen
+                feature_ph_payroll, feature_bank_disbursement, feature_bir_statutory_gen,
+                package_preset, hidden_menu_items
            FROM app.tenant_features
           WHERE org_id = $1`,
         [emp.org_id],

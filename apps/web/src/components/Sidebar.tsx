@@ -194,7 +194,14 @@ export function buildGroups(
     },
   ];
 
-  return groups.filter((g) => g.visible);
+  const hiddenSet = new Set(features?.hidden_menu_items ?? []);
+
+  return groups
+    .map((g) => {
+      const items = hiddenSet.size > 0 ? g.items.filter((i) => !hiddenSet.has(i.to)) : g.items;
+      return { ...g, items, visible: g.visible && items.length > 0 };
+    })
+    .filter((g) => g.visible);
 }
 
 export function Sidebar({

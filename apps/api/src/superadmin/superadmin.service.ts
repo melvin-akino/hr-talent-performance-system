@@ -339,7 +339,11 @@ export class SuperadminService {
   /**
    * Toggles tenant module features (e.g. activating Philippine Payroll)
    */
-  async updateFeatures(tenantId: string, features: Partial<Record<string, boolean>>, superadminEmail: string): Promise<any> {
+  async updateFeatures(
+    tenantId: string,
+    features: Record<string, unknown>,
+    superadminEmail: string,
+  ): Promise<any> {
     return this.withSuperadminContext(randomUUID(), async (client) => {
       // Build dynamic update
       const allowedKeys = [
@@ -367,6 +371,19 @@ export class SuperadminService {
           vals.push(v);
           idx++;
         }
+      }
+
+      if (typeof features.package_preset === 'string') {
+        sets.push(`package_preset = $${idx}`);
+        vals.push(features.package_preset);
+        idx++;
+      }
+
+      if (Array.isArray(features.hidden_menu_items)) {
+        const clean = features.hidden_menu_items.filter((x): x is string => typeof x === 'string');
+        sets.push(`hidden_menu_items = $${idx}::jsonb`);
+        vals.push(JSON.stringify(clean));
+        idx++;
       }
 
       const res = await client.query(

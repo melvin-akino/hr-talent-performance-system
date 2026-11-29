@@ -13,7 +13,129 @@ interface TenantFeatureSet {
   feature_ph_payroll: boolean;
   feature_bank_disbursement: boolean;
   feature_bir_statutory_gen: boolean;
+  package_preset?: string;
+  hidden_menu_items?: string[];
 }
+
+const PACKAGE_PRESETS = [
+  {
+    id: 'payroll_only',
+    name: 'Payroll-Only',
+    ratePhp: 120,
+    range: '₱90–₱150 / emp / mo',
+    floorPhp: 4500,
+    onboardingPhp: 25000,
+    desc: 'PH Payroll, Statutory Exports & Bank Disbursement without HR/Performance.',
+    features: {
+      feature_core_hr: false,
+      feature_performance: false,
+      feature_kpis: false,
+      feature_peer_reviews: false,
+      feature_competencies_pip: false,
+      feature_leave_management: false,
+      feature_time_attendance: false,
+      feature_ph_payroll: true,
+      feature_bank_disbursement: true,
+      feature_bir_statutory_gen: true,
+    },
+    defaultHiddenMenus: ['/operations', '/offboarding', '/recruitment', '/team'],
+  },
+  {
+    id: 'core_hr_only',
+    name: 'Core HR Only (No Payroll)',
+    ratePhp: 150,
+    range: '₱120–₱180 / emp / mo',
+    floorPhp: 5000,
+    onboardingPhp: 30000,
+    desc: '201 Directory, ESS, Attendance/Kiosk, Leaves, Offboarding & Operations.',
+    features: {
+      feature_core_hr: true,
+      feature_performance: false,
+      feature_kpis: false,
+      feature_peer_reviews: false,
+      feature_competencies_pip: false,
+      feature_leave_management: true,
+      feature_time_attendance: true,
+      feature_ph_payroll: false,
+      feature_bank_disbursement: false,
+      feature_bir_statutory_gen: false,
+    },
+    defaultHiddenMenus: [],
+  },
+  {
+    id: 'core_hr_payroll',
+    name: 'Core HR + PH Payroll',
+    ratePhp: 250,
+    range: '₱200–₱300 / emp / mo',
+    floorPhp: 6500,
+    onboardingPhp: 45000,
+    desc: 'Complete Philippine HRIS, Attendance/Kiosk, Leaves & Full Payroll Suite.',
+    features: {
+      feature_core_hr: true,
+      feature_performance: false,
+      feature_kpis: false,
+      feature_peer_reviews: false,
+      feature_competencies_pip: false,
+      feature_leave_management: true,
+      feature_time_attendance: true,
+      feature_ph_payroll: true,
+      feature_bank_disbursement: true,
+      feature_bir_statutory_gen: true,
+    },
+    defaultHiddenMenus: [],
+  },
+  {
+    id: 'full_enterprise',
+    name: 'Full Enterprise (+ KPI & Perf)',
+    ratePhp: 380,
+    range: '₱320–₱480 / emp / mo',
+    floorPhp: 9000,
+    onboardingPhp: 60000,
+    desc: 'All 10 modules: Core HR, Attendance, Leaves, PH Payroll, KPIs, 360° & PIPs.',
+    features: {
+      feature_core_hr: true,
+      feature_performance: true,
+      feature_kpis: true,
+      feature_peer_reviews: true,
+      feature_competencies_pip: true,
+      feature_leave_management: true,
+      feature_time_attendance: true,
+      feature_ph_payroll: true,
+      feature_bank_disbursement: true,
+      feature_bir_statutory_gen: true,
+    },
+    defaultHiddenMenus: [],
+  },
+] as const;
+
+const MENU_ITEM_CONTROLS = [
+  { to: '/ess', label: 'Self-Service & Bulletin' },
+  { to: '/operations', label: 'Expenses, Training & Assets' },
+  { to: '/executive-dashboard', label: 'Executive Outflow' },
+  { to: '/employees', label: 'Employee Directory' },
+  { to: '/team', label: 'My Team' },
+  { to: '/offboarding', label: 'Offboarding & Final Pay' },
+  { to: '/recruitment', label: 'Recruitment & Audit' },
+  { to: '/reports', label: 'Personnel Reports' },
+  { to: '/attendance', label: 'Attendance & DTR' },
+  { to: '/kiosk', label: 'Biometric Kiosk' },
+  { to: '/leaves', label: 'Leave Management' },
+  { to: '/payroll', label: 'PH Payroll (RA 10963)' },
+  { to: '/my-payslips', label: 'My Payslips' },
+  { to: '/home', label: 'My Goals' },
+  { to: '/kpis', label: 'KPI Library' },
+  { to: '/metrics', label: 'Task Metrics' },
+  { to: '/evaluations', label: 'Evaluations' },
+  { to: '/reviews', label: 'Reviews' },
+  { to: '/review-admin', label: 'Review Cycles' },
+  { to: '/competencies', label: 'Competencies' },
+  { to: '/development', label: 'Development' },
+  { to: '/pips', label: 'Improvement Plans (PIPs)' },
+  { to: '/feedback', label: '360° Feedback' },
+  { to: '/analytics', label: 'Analytics' },
+  { to: '/notifications', label: 'Notifications' },
+  { to: '/setup', label: 'System Setup' },
+];
 
 interface TenantRow {
   id: string;
@@ -132,6 +254,54 @@ export default function SuperadminDashboard() {
       );
     } catch (err: any) {
       alert(`Error updating module: ${err.message}`);
+    } finally {
+      setSavingFeatures(false);
+    }
+  };
+
+  const handleApplyPreset = async (presetId: string) => {
+    if (!activeTenant) return;
+    const preset = PACKAGE_PRESETS.find((p) => p.id === presetId);
+    if (!preset) return;
+    try {
+      setSavingFeatures(true);
+      const updated = await superadminApi<TenantFeatureSet>(`/superadmin/tenants/${activeTenant.id}/features`, {
+        method: 'PATCH',
+        body: {
+          ...preset.features,
+          package_preset: preset.id,
+          hidden_menu_items: [...preset.defaultHiddenMenus],
+        },
+      });
+      setActiveTenant((prev) => (prev ? { ...prev, features: updated } : null));
+      setTenants((prev) =>
+        prev.map((t) => (t.id === activeTenant.id ? { ...t, features: updated } : t)),
+      );
+    } catch (err: any) {
+      alert(`Error applying package preset: ${err.message}`);
+    } finally {
+      setSavingFeatures(false);
+    }
+  };
+
+  const handleToggleMenuItem = async (route: string) => {
+    if (!activeTenant) return;
+    const currentHidden = activeTenant.features?.hidden_menu_items ?? [];
+    const nextHidden = currentHidden.includes(route)
+      ? currentHidden.filter((r) => r !== route)
+      : [...currentHidden, route];
+    try {
+      setSavingFeatures(true);
+      const updated = await superadminApi<TenantFeatureSet>(`/superadmin/tenants/${activeTenant.id}/features`, {
+        method: 'PATCH',
+        body: { hidden_menu_items: nextHidden },
+      });
+      setActiveTenant((prev) => (prev ? { ...prev, features: updated } : null));
+      setTenants((prev) =>
+        prev.map((t) => (t.id === activeTenant.id ? { ...t, features: updated } : t)),
+      );
+    } catch (err: any) {
+      alert(`Error updating menu visibility: ${err.message}`);
     } finally {
       setSavingFeatures(false);
     }
@@ -661,6 +831,65 @@ export default function SuperadminDashboard() {
               </div>
             </div>
 
+            {/* Internal Package Builder & Fair Market Value Reference */}
+            <div style={{ marginBottom: '20px', padding: '16px', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: '14.5px', fontWeight: 700, color: '#f8fafc', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Internal Package Builder &amp; Fair Market Valuation
+                  </h4>
+                  <div style={{ fontSize: '13px', color: '#94a3b8' }}>
+                    Internal pricing &amp; bundle presets (never shown on public or tenant pages).
+                  </div>
+                </div>
+                {(() => {
+                  const activePreset = PACKAGE_PRESETS.find((p) => p.id === activeTenant.features?.package_preset);
+                  const seats = Math.max(activeTenant.employee_count || 0, 25);
+                  const rate = activePreset ? activePreset.ratePhp : 250;
+                  const floor = activePreset ? activePreset.floorPhp : 5000;
+                  const estMrr = Math.max(floor, seats * rate);
+                  return (
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '12px', color: '#94a3b8' }}>Est. Monthly Value ({seats} seats)</div>
+                      <div style={{ fontSize: '16px', fontWeight: 700, color: '#34d399' }}>
+                        ₱{estMrr.toLocaleString('en-PH')}/mo
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
+                {PACKAGE_PRESETS.map((preset) => {
+                  const selected = activeTenant.features?.package_preset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      disabled={savingFeatures}
+                      onClick={() => handleApplyPreset(preset.id)}
+                      style={{
+                        textAlign: 'left',
+                        padding: '12px',
+                        borderRadius: '8px',
+                        border: selected ? '1px solid #34d399' : '1px solid #334155',
+                        backgroundColor: selected ? 'rgba(16, 185, 129, 0.12)' : '#111827',
+                        color: '#f8fafc',
+                        cursor: savingFeatures ? 'not-allowed' : 'pointer',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                        <span style={{ fontWeight: 700, fontSize: '14px' }}>{preset.name}</span>
+                        <span style={{ fontSize: '12px', color: '#34d399', fontWeight: 600 }}>₱{preset.ratePhp}/emp</span>
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#cbd5e1', marginBottom: '4px' }}>{preset.desc}</div>
+                      <div style={{ fontSize: '11.5px', color: '#94a3b8' }}>
+                        FMV: {preset.range} · Setup: ₱{preset.onboardingPhp.toLocaleString('en-PH')}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <h4 style={{ fontSize: '15px', fontWeight: 600, color: '#9ca3af', marginBottom: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Standard & Add-on HR Modules
             </h4>
@@ -714,6 +943,46 @@ export default function SuperadminDashboard() {
                   </div>
                 );
               })}
+            </div>
+
+            {/* Per-Menu-Item Visibility Control */}
+            <div style={{ marginTop: '20px', padding: '16px', backgroundColor: '#0f172a', border: '1px solid #1e293b', borderRadius: '8px' }}>
+              <h4 style={{ margin: '0 0 6px 0', fontSize: '14.5px', fontWeight: 700, color: '#f8fafc', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Menu Item Visibility Controls
+              </h4>
+              <p style={{ margin: '0 0 12px 0', fontSize: '13px', color: '#94a3b8' }}>
+                Uncheck any individual menu item to hide it from this client&apos;s sidebar regardless of module flags.
+              </p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(195px, 1fr))', gap: '8px' }}>
+                {MENU_ITEM_CONTROLS.map((item) => {
+                  const isHidden = (activeTenant.features?.hidden_menu_items ?? []).includes(item.to);
+                  return (
+                    <label
+                      key={item.to}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        padding: '6px 10px',
+                        borderRadius: '6px',
+                        backgroundColor: '#111827',
+                        border: '1px solid #1f2937',
+                        fontSize: '13px',
+                        color: isHidden ? '#64748b' : '#e2e8f0',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={!isHidden}
+                        disabled={savingFeatures}
+                        onChange={() => handleToggleMenuItem(item.to)}
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div style={{ marginTop: '24px', textAlign: 'right' }}>

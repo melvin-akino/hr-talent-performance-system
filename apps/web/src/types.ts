@@ -17,6 +17,8 @@ export interface TenantFeatures {
   feature_ph_payroll: boolean;
   feature_bank_disbursement: boolean;
   feature_bir_statutory_gen: boolean;
+  package_preset?: string;
+  hidden_menu_items?: string[];
 }
 
 export interface OrganizationInfo {
