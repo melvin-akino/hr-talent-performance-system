@@ -1,66 +1,29 @@
 ---
 id: what-this-is
 title: What this system is for
-summary: Goals, reviews, competencies and development — and the things it deliberately does not do.
+summary: Overview of the modular HRIS, Time & Attendance, Leaves, Philippine Payroll, Self-Service, and Performance modules.
 section: basics
 audience: [everyone]
-routes: ["/home"]
-keywords: [overview, start, new, introduction, sprout]
+routes: ["/home", "/ess"]
+keywords: [overview, start, new, introduction, hris, payroll, attendance, leave, performance]
 order: 1
 ---
 
-This system handles **performance**: the goals you agree with your manager, the
-check-ins along the way, the review at the end of the cycle, and the skills and
-development that come out of it.
+This platform is a modular **Philippine Enterprise HRIS & Payroll** system. Depending on the modules licensed by your organisation, your sidebar shows only the areas enabled for your company and role.
 
-It runs on a server inside your own office. Your review data does not leave the
-building.
+## Core modules
 
-## What you will actually do here
+- **Core HR & Self-Service (ESS)** — Employee Directory, 201 File & Policy Vault (with policy acknowledgment), Certificate of Employment (COE), profile change requests, company bulletins, Expense/Asset/Training Operations, Recruitment & Audit Trail, and Offboarding Clearance & Final Pay.
+- **Timekeeping, Attendance & Leaves** — Web Clock-In/Out, Biometric Kiosk Terminal, Daily Time Records (DTR) with DOLE OT/NSD computation, Shift Roster, Shift Swaps, OT & Timesheet Adjustments, Tardiness & NTE Memos, Official Business Trips, and Statutory/Company Leave Management.
+- **Philippine Payroll & Statutory** — Quindena and monthly payroll runs with strict Maker-Checker approval, SSS (2025 + WISP), PhilHealth, Pag-IBIG, TRAIN Law withholding tax, Compensation & Bank Profile editor, 13th Month Pay (PD 851), Annualized Year-End Tax Reconciliation (BIR 1604-C Alphalist & BIR 2316), Bank Disbursement CSV exports, Employee Loans, and RA 11360 Service Charge pools.
+- **Goals, KPIs & Performance** *(when enabled)* — Goals, check-ins, KPI Library, Task Metrics, Evaluations, Review Cycles, 360° Feedback, Competencies, Development Plans, and PIPs.
 
-Most people open this a handful of times a year:
+## Why two people see different menus and numbers
 
-:::steps
-- At the start of a period — write your goals and agree them with your manager.
-- Every month or so — post a check-in saying how each goal is going.
-- At review time — write your self-review, then read your manager's once it is released.
-- Occasionally — give a colleague feedback when they ask, or look at your competency gaps and development plan.
-:::
-
-That is the whole product for most staff. Managers and HR have more to do; see
-the sections for those roles.
-
-## Why two people see different numbers
-
-Everybody uses the same screens. What differs is how far each person can see,
-and the system works that out from your role rather than from which page you
-opened.
+Everybody uses the same screens, but **Row-Level Security (RLS)** and **role & feature permissions** control what you see:
 
 :::diagram who-sees-what
 
 :::note
-This is why a figure on your manager's screen can differ from the same figure on
-yours: it is not a different calculation, it is a different set of people. You
-can always see your own record.
+You can always see your own 201 profile, payslips, leave balances, and (if enabled) your own goals and reviews. Managers see their direct reports, and HR Administrators manage organisation-wide records and System Setup.
 :::
-
-## What this system does not do
-
-It is not a complete HR system, and several things you might expect are
-deliberately absent:
-
-- **No payroll.** No salary, no payslips, no BIR, SSS, PhilHealth or Pag-IBIG.
-- **No timekeeping.** No DTR, no clock-in, no overtime.
-- **No leave.** Filing and balances live in whatever system you already use.
-- **No 201 file.** Contracts, clearances and government numbers stay where they
-  are.
-
-If you are looking for any of those, this is the wrong system — ask HR which one
-your company uses.
-
-## Why the separation
-
-Keeping performance data apart from payroll and statutory records is a
-deliberate design decision, not an oversight. It means this system holds far
-less about you than a full HR platform would, which is the point. See
-**[Your privacy](#your-privacy)** for exactly what is stored.
