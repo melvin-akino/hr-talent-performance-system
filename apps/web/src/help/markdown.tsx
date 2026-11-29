@@ -170,6 +170,31 @@ export function renderMarkdown(body: string): ReactNode[] {
         continue;
       }
 
+      if (kind === 'faq') {
+        const faqs = inner
+          .filter((l) => /^[-*] /.test(l))
+          .map((l) => {
+            const text = l.slice(2);
+            const at = text.indexOf(' — ');
+            return at === -1
+              ? { q: text, a: '' }
+              : { q: text.slice(0, at), a: text.slice(at + 3) };
+          });
+        push(
+          <div className="hr-help-faq-list">
+            {faqs.map((item, n) => (
+              <details key={n} className="hr-help-faq">
+                <summary>{inline(item.q, `fq${n}`)}</summary>
+                {item.a && (
+                  <div className="hr-help-faq-answer">{inline(item.a, `fa${n}`)}</div>
+                )}
+              </details>
+            ))}
+          </div>,
+        );
+        continue;
+      }
+
       push(<p className="hr-help-missing">[unknown block: {kind}]</p>);
       continue;
     }

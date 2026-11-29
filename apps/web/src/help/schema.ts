@@ -127,4 +127,5 @@ export const APP_ROUTES = [
   '/leaves',
   '/payroll',
   '/my-payslips',
+  '/help',
 ] as const;

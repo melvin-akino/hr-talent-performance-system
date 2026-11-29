@@ -290,7 +290,7 @@ describe('diagrams, steps and callouts', () => {
   });
 
   it('only uses block kinds the renderer understands', () => {
-    const known = ['diagram', 'steps', 'note', 'tip', 'warning'];
+    const known = ['diagram', 'steps', 'note', 'tip', 'warning', 'faq'];
     for (const a of articles) {
       for (const b of blocks(a.body)) {
         expect(known, `${a.id} uses unknown block ":::${b.kind}"`).toContain(b.kind);

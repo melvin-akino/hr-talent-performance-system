@@ -159,6 +159,7 @@ export function buildGroups(
     coreHrItems.push({ to: '/reports', label: 'Personnel Reports', icon: icons.fileText });
   }
   coreHrItems.push({ to: '/notifications', label: 'Notifications', icon: icons.bell });
+  coreHrItems.push({ to: '/help', label: 'Help Center & FAQs', icon: icons.lifeBuoy });
   if (isHr) {
     coreHrItems.push({ to: '/setup', label: 'System Setup', icon: icons.settings });
   }

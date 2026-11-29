@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../auth';
 import {
@@ -155,6 +155,7 @@ export function HelpDrawer(
           ) : (
             <strong style={{ fontFamily: 'var(--font-heading)', fontSize: 18 }}>Help</strong>
           )}
+          <Link to={article ? `/help?article=${article.id}` : '/help'} onClick={onClose} className="btn btn-ghost btn-sm" style={{ fontSize: 13, marginLeft: 'auto', marginRight: 6 }}>Full Help Center →</Link>
           <button type="button" className="btn btn-ghost" onClick={onClose} aria-label="Close help">
             ✕
           </button>

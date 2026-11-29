@@ -856,6 +856,46 @@ textarea.input { min-height: 90px; resize: vertical; }
 }
 .hr-help-sectionhead svg { opacity: 0.65; flex: 0 0 auto; }
 
+.hr-help-faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: var(--space-3) 0;
+}
+.hr-help-faq {
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: var(--color-surface);
+  padding: 10px 14px;
+}
+.hr-help-faq summary {
+  font-weight: 600;
+  font-size: 14.5px;
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+.hr-help-faq summary::after {
+  content: '+';
+  font-size: 16px;
+  color: var(--color-accent);
+  font-weight: 700;
+}
+.hr-help-faq[open] summary::after {
+  content: '−';
+}
+.hr-help-faq-answer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-divider);
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--color-text);
+}
+
 @media (max-width: 560px) {
   .hr-help { width: 100%; border-left: 0; }
 }

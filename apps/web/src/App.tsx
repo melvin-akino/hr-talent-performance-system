@@ -43,6 +43,7 @@ import Setup from './pages/Setup';
 import Feedback from './pages/Feedback';
 import Notifications from './pages/Notifications';
 import Development from './pages/Development';
+import HelpCenter from './pages/HelpCenter';
 import Analytics from './pages/Analytics';
 import Reports from './pages/Reports';
 import Requests from './pages/Requests';
@@ -237,6 +238,7 @@ function Shell() {
           <Route path="/kpis" element={<KpiLibrary />} />
           <Route path="/metrics" element={<Metrics />} />
           <Route path="/evaluations" element={<Evaluations />} />
+          <Route path="/help" element={<HelpCenter />} />
           <Route path="*" element={<p className="text-muted">Page not found.</p>} />
         </Routes>
       </main>
