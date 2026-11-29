@@ -189,15 +189,15 @@ export default function PayrollPoliciesAdmin() {
                   </tr>
                 ) : (
                   <tr key={m.id}>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{m.grade_code}</td>
-                    <td style={{ fontWeight: 600 }}>{m.grade_name}</td>
+                    <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{(m as any).rankCode || m.grade_code}</td>
+                    <td style={{ fontWeight: 600 }}>{(m as any).rankName || m.grade_name}</td>
                     <td><Tag tone="neutral">{m.region}</Tag></td>
-                    <td>{m.industry_type}</td>
+                    <td>{m.industry_type || 'Standard'}</td>
                     <td style={{ fontWeight: 600, color: '#38bdf8' }}>
-                      ₱{Number(m.min_monthly_rate).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                      ₱{Number((m as any).min_salary ?? m.min_monthly_rate ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                     </td>
                     <td style={{ fontWeight: 600, color: '#4ade80' }}>
-                      ₱{Number(m.max_monthly_rate).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                      ₱{Number((m as any).max_salary ?? m.max_monthly_rate ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button
@@ -205,12 +205,12 @@ export default function PayrollPoliciesAdmin() {
                         onClick={() => {
                           setEditingMatrixId(m.id);
                           setEditMatrixForm({
-                            gradeCode: m.grade_code,
-                            gradeName: m.grade_name,
-                            minMonthlyRate: Number(m.min_monthly_rate),
-                            maxMonthlyRate: Number(m.max_monthly_rate),
+                            gradeCode: (m as any).rankCode || m.grade_code || '',
+                            gradeName: (m as any).rankName || m.grade_name || '',
+                            minMonthlyRate: Number((m as any).min_salary ?? m.min_monthly_rate ?? 0),
+                            maxMonthlyRate: Number((m as any).max_salary ?? m.max_monthly_rate ?? 0),
                             region: m.region,
-                            industryType: m.industry_type,
+                            industryType: m.industry_type || 'General',
                           });
                         }}
                       >

@@ -683,17 +683,17 @@ export default function PayrollDashboard() {
                 <Card>
                   <div className="card-kicker">Gross Payroll (PHP)</div>
                   <div style={{ fontSize: '24px', fontWeight: 600, marginTop: '4px' }}>
-                    ₱ {Number(selectedRun.totalGross || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                    ₱ {Number((selectedRun as any).totalGross ?? (selectedRun as any).total_gross ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                   </div>
                   <div className="text-muted" style={{ fontSize: '14.5px' }}>
-                    {selectedRun.employeeCount} Employees ({selectedRun.runType})
+                    {(selectedRun as any).employeeCount ?? (selectedRun as any).employee_count ?? 0} Employees ({(selectedRun as any).runType ?? (selectedRun as any).run_type})
                   </div>
                 </Card>
 
                 <Card>
                   <div className="card-kicker">BIR Withholding Tax</div>
                   <div style={{ fontSize: '24px', fontWeight: 600, marginTop: '4px' }}>
-                    ₱ {Number(selectedRun.totalWithholdingTax || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                    ₱ {Number((selectedRun as any).totalWithholdingTax ?? (selectedRun as any).total_withholding_tax ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                   </div>
                   <div className="text-muted" style={{ fontSize: '14.5px' }}>TRAIN Law Withholding</div>
                 </Card>
@@ -702,9 +702,9 @@ export default function PayrollDashboard() {
                   <div className="card-kicker">Statutory Deductions (EE)</div>
                   <div style={{ fontSize: '24px', fontWeight: 600, marginTop: '4px' }}>
                     ₱ {(
-                      Number(selectedRun.totalSssEe || 0) +
-                      Number(selectedRun.totalPhilhealthEe || 0) +
-                      Number(selectedRun.totalPagibigEe || 0)
+                      Number((selectedRun as any).totalSssEe ?? (selectedRun as any).total_sss_ee ?? 0) +
+                      Number((selectedRun as any).totalPhilhealthEe ?? (selectedRun as any).total_philhealth_ee ?? 0) +
+                      Number((selectedRun as any).totalPagibigEe ?? (selectedRun as any).total_pagibig_ee ?? 0)
                     ).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                   </div>
                   <div className="text-muted" style={{ fontSize: '14.5px' }}>SSS, PhilHealth, HDMF</div>
@@ -713,9 +713,9 @@ export default function PayrollDashboard() {
                 <Card>
                   <div className="card-kicker">Total Net Pay Disbursable</div>
                   <div style={{ fontSize: '24px', fontWeight: 600, marginTop: '4px', color: '#38bdf8' }}>
-                    ₱ {Number(selectedRun.totalNetPay || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                    ₱ {Number((selectedRun as any).totalNetPay ?? (selectedRun as any).total_net_pay ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                   </div>
-                  <div className="text-muted" style={{ fontSize: '14.5px' }}>Payout Date: {selectedRun.payoutDate}</div>
+                  <div className="text-muted" style={{ fontSize: '14.5px' }}>Payout Date: {String((selectedRun as any).payoutDate ?? (selectedRun as any).payout_date ?? '').slice(0, 10)}</div>
                 </Card>
               </div>
 
@@ -945,16 +945,16 @@ export default function PayrollDashboard() {
             </thead>
             <tbody>
               {loansQuery.data && loansQuery.data.length > 0 ? (
-                loansQuery.data.map((l) => (
+                loansQuery.data.map((l: any) => (
                   <tr key={l.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{l.last_name}, {l.first_name}</td>
+                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{l.employeeName || `${l.last_name ?? ''}, ${l.first_name ?? ''}`}</td>
                     <td style={{ padding: '12px 14px' }}>
-                      <span style={{ textTransform: 'capitalize' }}>{l.loan_type.replace(/_/g, ' ')}</span>
+                      <span style={{ textTransform: 'capitalize' }}>{String(l.loan_type || '').replace(/_/g, ' ')}</span>
                     </td>
-                    <td style={{ padding: '12px 14px', fontFamily: 'monospace' }}>{l.reference_number || '—'}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{Number(l.principal_amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right', color: '#f87171' }}>₱{Number(l.monthly_amortization).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 600 }}>₱{Number(l.balance_remaining).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 14px', fontFamily: 'monospace' }}>{l.reference_no || l.reference_number || '—'}</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{Number(l.principal_amount || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'right', color: '#f87171' }}>₱{Number(l.monthly_amortization || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 600 }}>₱{Number(l.remaining_balance ?? l.balance_remaining ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                     <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                       <Tag tone={l.status === 'active' ? 'accent' : 'neutral'}>
                         {l.status.toUpperCase()}
@@ -1036,14 +1036,14 @@ export default function PayrollDashboard() {
             </thead>
             <tbody>
               {serviceChargeQuery.data && serviceChargeQuery.data.length > 0 ? (
-                serviceChargeQuery.data.map((sc) => (
+                serviceChargeQuery.data.map((sc: any) => (
                   <tr key={sc.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{sc.pool_period}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{Number(sc.total_collected_amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right', color: '#10b981', fontWeight: 600 }}>₱{Number(sc.distributed_amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'center' }}>{sc.eligible_employee_count} staff</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 700, color: '#38bdf8' }}>₱{Number(sc.amount_per_employee).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
-                    <td style={{ padding: '12px 14px' }}>{sc.distribution_date}</td>
+                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{sc.runTitle || sc.runCode || sc.pool_period || 'Pool'}</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{Number(sc.total_pool_amount ?? sc.total_collected_amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'right', color: '#10b981', fontWeight: 600 }}>₱{Number(sc.staff_share_amount ?? sc.distributed_amount ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'center' }}>{sc.eligible_staff_count ?? sc.eligible_employee_count ?? 0} staff</td>
+                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 700, color: '#38bdf8' }}>₱{Number(sc.per_employee_share ?? sc.amount_per_employee ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
+                    <td style={{ padding: '12px 14px' }}>{sc.distribution_date || (sc.created_at ? String(sc.created_at).slice(0, 10) : '—')}</td>
                   </tr>
                 ))
               ) : (
@@ -1086,18 +1086,24 @@ export default function PayrollDashboard() {
             </thead>
             <tbody>
               {salaryMatrixQuery.data && salaryMatrixQuery.data.length > 0 ? (
-                salaryMatrixQuery.data.map((sm) => (
-                  <tr key={sm.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '12px 14px', fontWeight: 600 }}>{sm.region}</td>
-                    <td style={{ padding: '12px 14px' }}>{sm.industry_type}</td>
-                    <td style={{ padding: '12px 14px', textTransform: 'capitalize' }}>{sm.rank_level}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'center' }}>SG-{sm.salary_grade}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{Number(sm.min_base_salary).toLocaleString()}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{Number(sm.max_base_salary).toLocaleString()}</td>
-                    <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 600 }}>₱{Number(sm.standard_daily_rate).toFixed(2)}</td>
-                    <td style={{ padding: '12px 14px' }}>{sm.effective_date}</td>
-                  </tr>
-                ))
+                salaryMatrixQuery.data.map((sm: any) => {
+                  const minSal = Number(sm.min_salary ?? sm.min_base_salary ?? 0);
+                  const maxSal = Number(sm.max_salary ?? sm.max_base_salary ?? 0);
+                  const midSal = Number(sm.mid_salary ?? minSal);
+                  const daily = Number(sm.standard_daily_rate ?? ((midSal * 12) / 261));
+                  return (
+                    <tr key={sm.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
+                      <td style={{ padding: '12px 14px', fontWeight: 600 }}>{sm.region}</td>
+                      <td style={{ padding: '12px 14px' }}>{sm.industry_type || 'Standard'}</td>
+                      <td style={{ padding: '12px 14px', textTransform: 'capitalize' }}>{sm.rankName || sm.rank_level || '—'}</td>
+                      <td style={{ padding: '12px 14px', textAlign: 'center' }}>{sm.rankCode || `SG-${sm.salary_grade ?? ''}`}</td>
+                      <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{minSal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td style={{ padding: '12px 14px', textAlign: 'right' }}>₱{maxSal.toLocaleString('en-PH', { minimumFractionDigits: 2 })}</td>
+                      <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 600 }}>₱{daily.toFixed(2)}</td>
+                      <td style={{ padding: '12px 14px' }}>{sm.effective_date || (sm.created_at ? String(sm.created_at).slice(0, 10) : '—')}</td>
+                    </tr>
+                  );
+                })
               ) : (
                 <tr>
                   <td colSpan={8} style={{ padding: '32px', textAlign: 'center', color: 'var(--color-muted)' }}>
