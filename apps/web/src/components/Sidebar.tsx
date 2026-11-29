@@ -227,24 +227,31 @@ export function Sidebar({
     return initial;
   });
 
-  // Automatically expand group if user navigates into one of its child routes
+  // Automatically expand group ONLY when navigating to a new route
   useEffect(() => {
-    for (const group of groups) {
-      const isChildActive = group.items.some((item) =>
-        item.end
-          ? location.pathname === item.to
-          : location.pathname.startsWith(item.to)
-      );
-      if (isChildActive && !openGroups[group.id]) {
-        setOpenGroups((prev) => ({ ...prev, [group.id]: true }));
+    setOpenGroups((prev) => {
+      const next = { ...prev };
+      let changed = false;
+      for (const group of groups) {
+        const isChildActive = group.items.some((item) =>
+          item.end
+            ? location.pathname === item.to
+            : location.pathname.startsWith(item.to)
+        );
+        if (isChildActive && next[group.id] === false) {
+          next[group.id] = true;
+          changed = true;
+        }
       }
-    }
-  }, [location.pathname, groups]);
+      return changed ? next : prev;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.pathname]);
 
   const toggleGroup = (groupId: string) => {
     setOpenGroups((prev) => ({
       ...prev,
-      [groupId]: !prev[groupId],
+      [groupId]: !(prev[groupId] ?? true),
     }));
   };
 
