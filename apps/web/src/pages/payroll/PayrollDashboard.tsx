@@ -930,6 +930,7 @@ export default function PayrollDashboard() {
             </button>
           </div>
 
+          <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-muted)', backgroundColor: 'var(--color-surface-hover)' }}>
@@ -1000,6 +1001,7 @@ export default function PayrollDashboard() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -1023,6 +1025,7 @@ export default function PayrollDashboard() {
             </button>
           </div>
 
+          <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-muted)', backgroundColor: 'var(--color-surface-hover)' }}>
@@ -1055,6 +1058,7 @@ export default function PayrollDashboard() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -1071,6 +1075,7 @@ export default function PayrollDashboard() {
             Benchmarked against DOLE National Wages and Productivity Commission (NWPC) regional minimum wage orders.
           </p>
 
+          <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-muted)', backgroundColor: 'var(--color-surface-hover)' }}>
@@ -1113,6 +1118,7 @@ export default function PayrollDashboard() {
               )}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 
@@ -1587,7 +1593,7 @@ export default function PayrollDashboard() {
                 <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 600 }}>
                   Edit Compensation Profile — {editingComp.name}
                 </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '14px', fontWeight: 600, marginBottom: '4px' }}>Monthly Rate (₱)</label>
                     <input type="number" step="0.01" value={editingComp.monthlyRate}

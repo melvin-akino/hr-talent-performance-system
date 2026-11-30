@@ -896,6 +896,21 @@ textarea.input { min-height: 90px; resize: vertical; }
   color: var(--color-text);
 }
 
+.hr-help-split {
+  display: grid;
+  grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 720px) {
+  .hr-help-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 560px) {
   .hr-help { width: 100%; border-left: 0; }
+  .hr-main { padding: 10px; }
+  .hr-help-figure svg { min-width: 0; width: 100%; height: auto; }
 }

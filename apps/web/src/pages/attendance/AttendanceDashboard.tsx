@@ -1261,6 +1261,7 @@ export default function AttendanceDashboard() {
             </button>
           </div>
 
+          <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-muted)' }}>
@@ -1307,6 +1308,7 @@ export default function AttendanceDashboard() {
               )}
             </tbody>
           </table>
+          </div>
 
           {showSwapModal && (
             <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
@@ -1356,7 +1358,7 @@ export default function AttendanceDashboard() {
 
       {/* Tab 5: Tardiness & Disciplinary Memos */}
       {activeTab === 'tardiness-memos' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '20px' }}>
           {/* Infractions summary */}
           <div style={{
             backgroundColor: 'var(--color-surface)',
@@ -1539,6 +1541,7 @@ export default function AttendanceDashboard() {
             </button>
           </div>
 
+          <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-muted)' }}>
@@ -1587,6 +1590,7 @@ export default function AttendanceDashboard() {
               )}
             </tbody>
           </table>
+          </div>
 
           {/* File OB Trip Modal */}
           {showTripModal && (
@@ -1693,6 +1697,7 @@ export default function AttendanceDashboard() {
             </button>
           </div>
 
+          <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--color-border)', color: 'var(--color-muted)' }}>
@@ -1745,6 +1750,7 @@ export default function AttendanceDashboard() {
               )}
             </tbody>
           </table>
+          </div>
 
           {/* Issue Voucher Modal */}
           {showVoucherModal && (

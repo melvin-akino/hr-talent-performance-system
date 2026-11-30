@@ -216,12 +216,7 @@ export default function HelpCenter() {
       </div>
 
       {/* Two-Column Topic Reader */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(260px, 340px) minmax(0, 1fr)',
-        gap: '16px',
-        alignItems: 'start',
-      }}>
+      <div className="hr-help-split">
         {/* Left: Topic List */}
         <Card style={{ padding: '12px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '4px 8px 10px' }}>
