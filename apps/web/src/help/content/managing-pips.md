@@ -10,6 +10,8 @@ order: 42
 features: [feature_competencies_pip]
 ---
 
+:::diagram pip-escalation-flow
+
 A Performance Improvement Plan is a documented, time-bound plan to close a
 specific performance gap. It is a serious step and should be a small minority of
 your management.

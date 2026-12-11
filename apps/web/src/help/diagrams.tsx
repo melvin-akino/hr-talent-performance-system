@@ -254,6 +254,193 @@ export const DIAGRAMS: Record<string, () => ReactNode> = {
       </text>
     </Frame>
   ),
+
+  /** Daily timekeeping, biometric kiosk, and payroll cutoff flow. */
+  'attendance-kiosk-flow': () => (
+    <Frame
+      viewBox="0 0 560 140"
+      title="From daily punch to payroll hours"
+      desc="Employees punch in via Web Clock or Biometric Kiosk. Approved DTR, OT, and leave records feed straight into the payroll cutoff."
+    >
+      <Box x={0} y={18} w={116} label="Web / Kiosk" sub="PIN or Web Clock" />
+      <Arrow x1={116} y={38} x2={150} label="logs" />
+      <Box x={150} y={18} w={116} label="Daily DTR" sub="OT, ND, Late" tone="accent" />
+      <Arrow x1={266} y={38} x2={300} label="approve" />
+      <Box x={300} y={18} w={116} label="Adjustments" sub="OT / Swaps / OB" />
+      <Arrow x1={416} y={38} x2={450} label="syncs" />
+      <Box x={450} y={18} w={106} label="Payroll Run" sub="approved hours" tone="end" />
+
+      <rect x={0} y={82} width={556} height={44} rx={6} fill={ACCENT_SOFT} stroke={ACCENT} />
+      <text x={14} y={101} fill={TEXT} fontSize={11} fontWeight={500}>
+        Habitual Tardiness &amp; NTE Memos
+      </text>
+      <text x={14} y={117} fill={MUTED} fontSize={10}>
+        Repeated late punches flag on the Tardiness Watchlist, where HR can issue a 5-day Notice to Explain.
+      </text>
+    </Frame>
+  ),
+
+  /** Leave request validation and approval chain. */
+  'leave-approval-chain': () => (
+    <Frame
+      viewBox="0 0 560 135"
+      title="How a leave request is checked and approved"
+      desc="The system checks for overlapping dates and remaining leave credits before routing to your manager or HR for approval."
+    >
+      <Box x={0} y={20} w={112} label="File Leave" sub="type & dates" />
+      <Arrow x1={112} y={40} x2={148} label="checks" />
+      <Box x={148} y={20} w={122} label="Overlap &amp; Credits" sub="auto-validated" tone="accent" />
+      <Arrow x1={270} y={40} x2={306} label="routes" />
+      <Box x={306} y={20} w={116} label="Manager / HR" sub="approve or reject" tone="accent" />
+      <Arrow x1={422} y={40} x2={458} label="posts" />
+      <Box x={458} y={20} w={98} label="Balance Updated" sub="DTR synced" tone="end" />
+
+      <text x={0} y={96} fill={MUTED} fontSize={10}>
+        Overlapping pending or approved dates are blocked automatically. Cancelling frees the dates and restores credits.
+      </text>
+    </Frame>
+  ),
+
+  /** Philippine payroll computation, Maker-Checker, and statutory outputs. */
+  'payroll-pipeline': () => (
+    <Frame
+      viewBox="0 0 560 155"
+      title="Payroll computation, Maker-Checker approval, and statutory outputs"
+      desc="Approved DTR and compensation profiles feed the payroll computation. When Maker-Checker is on, a second approver signs off before disbursement and bank/BIR exports."
+    >
+      <Box x={0} y={18} w={110} label="Inputs" sub="DTR, Loans, MWE" />
+      <Arrow x1={110} y={38} x2={142} label="compute" />
+      <Box x={142} y={18} w={118} label="Gross &amp; Deductions" sub="SSS, PHIC, HDMF, Tax" tone="accent" />
+      <Arrow x1={260} y={38} x2={292} label="review" />
+      <Box x={292} y={18} w={122} label="2nd Approver" sub="Maker-Checker" tone="accent" />
+      <Arrow x1={414} y={38} x2={446} label="lock" />
+      <Box x={446} y={18} w={110} label="Disbursed" sub="Payslips + Loans" tone="end" />
+
+      <Box x={72} y={92} w={190} h={42} label="Bank Batch CSVs" sub="BPI, BDO, Metrobank, UnionBank" />
+      <Box x={294} y={92} w={210} h={42} label="Statutory &amp; BIR Files" sub="SSS R-3, PHIC, HDMF, 1601-C, 1604-C" />
+      <line x1={501} y1={58} x2={167} y2={92} stroke={STROKE} strokeDasharray="3 3" />
+      <line x1={501} y1={58} x2={399} y2={92} stroke={STROKE} strokeDasharray="3 3" />
+    </Frame>
+  ),
+
+  /** Schematic UI spotlight for the Payroll workspace. */
+  'ui-payroll-run': () => (
+    <Frame
+      viewBox="0 0 560 170"
+      title="Where each action lives on the Payroll screen"
+      desc="A visual map of the Payroll workspace tabs and action bar: (1) Compensation & Bank Profiles, (2) + Compute Payroll Run, (3) Approve Payroll Run, and (4) Disburse & Export CSVs."
+    >
+      <rect x={0} y={6} width={556} height={154} rx={8} fill={FILL_BG} stroke={STROKE} />
+      {/* Top tab bar */}
+      <rect x={12} y={16} width={116} height={24} rx={4} fill={ACCENT_SOFT} stroke={ACCENT} />
+      <text x={70} y={32} textAnchor="middle" fill={TEXT} fontSize={10} fontWeight={600}>[1] Pay Profiles</text>
+      <rect x={136} y={16} width={110} height={24} rx={4} fill={FILL_BG} stroke={STROKE} />
+      <text x={191} y={32} textAnchor="middle" fill={MUTED} fontSize={10}>Payroll Runs</text>
+      <rect x={254} y={16} width={116} height={24} rx={4} fill={FILL_BG} stroke={STROKE} />
+      <text x={312} y={32} textAnchor="middle" fill={MUTED} fontSize={10}>13th Month &amp; Tax</text>
+      <rect x={378} y={16} width={166} height={24} rx={4} fill={ACCENT} />
+      <text x={461} y={32} textAnchor="middle" fill="#ffffff" fontSize={10} fontWeight={600}>[2] + Compute Payroll Run</text>
+
+      {/* Run table row */}
+      <rect x={12} y={54} width={532} height={46} rx={6} fill={FILL_BG} stroke={STROKE} />
+      <text x={24} y={74} fill={TEXT} fontSize={11} fontWeight={600}>Cutoff Run · Draft / Computed</text>
+      <text x={24} y={90} fill={MUTED} fontSize={10}>Gross, SSS/PHIC/HDMF, TRAIN Tax, Net Pay</text>
+      <rect x={310} y={64} width={112} height={26} rx={4} fill={ACCENT_SOFT} stroke={ACCENT} />
+      <text x={366} y={81} textAnchor="middle" fill={TEXT} fontSize={10} fontWeight={600}>[3] Approve Run</text>
+      <rect x={430} y={64} width={104} height={26} rx={4} fill={FILL_BG} stroke={ACCENT} />
+      <text x={482} y={81} textAnchor="middle" fill={TEXT} fontSize={10} fontWeight={600}>[4] Disburse</text>
+
+      {/* Export strip */}
+      <rect x={12} y={112} width={532} height={36} rx={6} fill={ACCENT_SOFT} stroke={STROKE} />
+      <text x={24} y={134} fill={TEXT} fontSize={10}>
+        [4] Exports unlock after disbursement: Bank Batch CSVs · BIR 1601-C / 1604-C / 2316 · SSS / PhilHealth / Pag-IBIG
+      </text>
+    </Frame>
+  ),
+
+  /** Self-service 201 vault and offboarding clearance flow. */
+  'ess-offboarding-flow': () => (
+    <Frame
+      viewBox="0 0 560 140"
+      title="201 Vault, Clearance Checklist, and Final Pay"
+      desc="During employment, 201 documents and profile requests live in Self-Service. Upon separation, all 4 clearance areas must be cleared or waived before Final Pay releases."
+    >
+      <Box x={0} y={18} w={116} label="ESS &amp; 201 Vault" sub="Docs, COE, Updates" />
+      <Arrow x1={116} y={38} x2={150} label="exit" />
+      <Box x={150} y={18} w={122} label="Initiate Case" sub="last working day" tone="accent" />
+      <Arrow x1={272} y={38} x2={306} label="opens" />
+      <Box x={306} y={18} w={122} label="4-Area Clearance" sub="IT, Dept, Fin, HR" tone="accent" />
+      <Arrow x1={428} y={38} x2={462} label="100%" />
+      <Box x={462} y={18} w={94} label="Final Pay" sub="SIL + 13th - Loans" tone="end" />
+
+      <text x={0} y={96} fill={MUTED} fontSize={10}>
+        Final Pay Release stays locked until every checklist item is marked Cleared or Waived.
+      </text>
+    </Frame>
+  ),
+
+  /** PIP workflow and 4-party sign-off. */
+  'pip-escalation-flow': () => (
+    <Frame
+      viewBox="0 0 560 135"
+      title="How a Performance Improvement Plan progresses"
+      desc="A PIP is raised with measurable targets, signed by all 4 parties, tracked through check-ins, and closed with an outcome."
+    >
+      <Box x={0} y={20} w={112} label="Raise PIP" sub="goals &amp; period" />
+      <Arrow x1={112} y={40} x2={148} />
+      <Box x={148} y={20} w={122} label="4-Party Sign-off" sub="Emp, Sup, Head, HR" tone="accent" />
+      <Arrow x1={270} y={40} x2={306} />
+      <Box x={306} y={20} w={116} label="Check-ins" sub="coaching logs" />
+      <Arrow x1={422} y={40} x2={458} />
+      <Box x={458} y={20} w={98} label="Outcome" sub="Pass / Extend / Exit" tone="end" />
+
+      <text x={0} y={96} fill={MUTED} fontSize={10}>
+        Every signature records the exact role line and timestamp for DOLE due-process documentation.
+      </text>
+    </Frame>
+  ),
+
+  /** Competency framework, gap analysis, and development plan loop. */
+  'competency-growth-loop': () => (
+    <Frame
+      viewBox="0 0 560 135"
+      title="Competencies, 360 feedback, and development plans"
+      desc="Role competencies highlight skill gaps, which feed your Development Plan alongside 360-degree peer feedback."
+    >
+      <Box x={0} y={20} w={120} label="Role Framework" sub="expected levels" />
+      <Arrow x1={120} y={40} x2={156} />
+      <Box x={156} y={20} w={116} label="Gap Check" sub="actual vs target" tone="accent" />
+      <Arrow x1={272} y={40} x2={308} />
+      <Box x={308} y={20} w={120} label="Dev Plan" sub="actions &amp; courses" tone="accent" />
+      <Arrow x1={428} y={40} x2={464} />
+      <Box x={464} y={20} w={92} label="360° Growth" sub="peer feedback" tone="end" />
+
+      <text x={0} y={96} fill={MUTED} fontSize={10}>
+        Development goals stay focused on capability building and do not replace annual KPI weights.
+      </text>
+    </Frame>
+  ),
+
+  /** Tenant setup, feature packages, and role-based access map. */
+  'setup-rbac-map': () => (
+    <Frame
+      viewBox="0 0 560 140"
+      title="How packages, org structure, and roles control what users see"
+      desc="Enabled tenant modules unlock features; org hierarchy defines reporting lines; app roles determine which screens and help guides a user can access."
+    >
+      <Box x={0} y={20} w={122} label="Packages" sub="enabled modules" />
+      <Arrow x1={122} y={40} x2={156} />
+      <Box x={156} y={20} w={122} label="Org &amp; Ranks" sub="departments &amp; 6–11" tone="accent" />
+      <Arrow x1={278} y={40} x2={312} />
+      <Box x={312} y={20} w={116} label="App Roles" sub="Emp, Mgr, HR" tone="accent" />
+      <Arrow x1={428} y={40} x2={462} />
+      <Box x={462} y={20} w={94} label="Scoped UI" sub="screens &amp; help" tone="end" />
+
+      <text x={0} y={96} fill={MUTED} fontSize={10}>
+        Users only see screens, reports, and help articles permitted by their assigned role and enabled modules.
+      </text>
+    </Frame>
+  ),
 };
 
 export const DIAGRAM_IDS = Object.keys(DIAGRAMS);

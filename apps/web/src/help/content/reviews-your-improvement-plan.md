@@ -10,6 +10,8 @@ order: 25
 features: [feature_competencies_pip]
 ---
 
+:::diagram pip-escalation-flow
+
 A Performance Improvement Plan is a written plan, agreed between you and your
 reporting officer, to close a specific gap in your performance. It names the
 area of concern, what needs to improve, what you will do, what your officer will

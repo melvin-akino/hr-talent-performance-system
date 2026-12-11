@@ -10,6 +10,8 @@ order: 59
 features: [feature_core_hr, feature_ph_payroll, feature_time_attendance, feature_leave_management]
 ---
 
+:::diagram setup-rbac-map
+
 The **System Setup** screen (`/setup`) organises all tenant configuration into domains gated by your company's enabled modules.
 
 ## Know-How: Organisational Structure & Access Control

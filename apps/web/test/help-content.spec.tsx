@@ -380,3 +380,37 @@ describe('feature-flag filtering', () => {
     }
   });
 });
+
+describe('strict role-specific scoping', () => {
+  it('hides HR admin and manager guides from employee-only users', () => {
+    const visible = articlesFor(articles, ['employee']);
+    const ids = visible.map((a) => a.id);
+
+    for (const empId of ['hr-attendance-and-leaves', 'basics-my-payslips', 'hr-ess-vault-and-offboarding']) {
+      expect(ids, `${empId} should be visible to employees`).toContain(empId);
+    }
+
+    for (const restrictedId of [
+      'hr-payroll-and-tax',
+      'managing-attendance-and-leaves',
+      'administering-offboarding-and-ops',
+      'administering-setup-and-packages',
+      'managing-goals',
+      'managing-reviews',
+      'pips',
+    ]) {
+      expect(ids, `${restrictedId} must not be visible to employee-only users`).not.toContain(restrictedId);
+    }
+  });
+
+  it('shows manager guides to managers without exposing HR-admin-only guides', () => {
+    const visible = articlesFor(articles, ['employee', 'manager']);
+    const ids = visible.map((a) => a.id);
+
+    expect(ids).toContain('managing-attendance-and-leaves');
+    expect(ids).toContain('managing-reviews');
+    expect(ids).not.toContain('hr-payroll-and-tax');
+    expect(ids).not.toContain('administering-offboarding-and-ops');
+    expect(ids).not.toContain('administering-setup-and-packages');
+  });
+});

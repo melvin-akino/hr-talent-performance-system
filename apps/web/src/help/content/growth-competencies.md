@@ -10,6 +10,8 @@ order: 30
 features: [feature_competencies_pip]
 ---
 
+:::diagram competency-growth-loop
+
 Goals measure **what** you delivered. Competencies describe **how** you work —
 judgement, communication, ownership, mentoring, and whatever else your company's
 framework defines.

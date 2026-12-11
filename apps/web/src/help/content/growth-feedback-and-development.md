@@ -10,6 +10,8 @@ order: 31
 features: [feature_peer_reviews, feature_competencies_pip, feature_performance]
 ---
 
+:::diagram competency-growth-loop
+
 ## Requesting feedback
 
 You can ask any colleague for feedback. They are notified, and their response is
