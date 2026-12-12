@@ -1,3 +1,7 @@
+> **ACTIVE CLAUDE CODE HANDOFF (2026-12-12):** For the current live SaaS deployment (`https://hr.summitlogicsolutions.com`, commit `8ff6e74`) and the complete **Security Audit & CTA Wiring Remediation Plan** (with exact `file:line` references to avoid re-scanning), start at [../deployment/HANDOFF_2026_12_12.md](../deployment/HANDOFF_2026_12_12.md). This file below preserves the earlier 2026-10-07 architectural invariants and Phase 0–7 baseline.
+
+---
+
 # Where we are — 2026-10-07
 
 A resume point, written so that a **person or an agent arriving cold** can carry
