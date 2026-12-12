@@ -116,7 +116,7 @@ services:
         VITE_OIDC_CLIENT_ID: ${OIDC_AUDIENCE}
     restart: unless-stopped
     expose:
-      - "80"
+      - "8080"
 
   caddy:
     image: caddy:2-alpine

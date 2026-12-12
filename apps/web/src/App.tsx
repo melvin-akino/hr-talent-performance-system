@@ -1,5 +1,5 @@
 import { ThemeToggle } from './components/ds';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { HOME_PATH } from './routes';
 import { useQuery } from '@tanstack/react-query';
@@ -69,6 +69,7 @@ export default function App() {
         <Route path="/login" element={<Login />} />
         <Route path="/superadmin/login" element={<SuperadminLogin />} />
         <Route path="/superadmin" element={<SuperadminDashboard />} />
+        <Route path="*" element={<Navigate to="/superadmin/login" replace />} />
       </Routes>
     );
   }
@@ -116,6 +117,41 @@ function TenantApp() {
 function CallbackRedirect() {
   const target = window.location.pathname + window.location.search;
   return <Navigate to={target.startsWith('/callback') ? '/' : target} replace />;
+}
+
+function RequireRouteAccess({
+  me,
+  rolesAllowed,
+  allowSupervisor,
+  isManager,
+  feature,
+  menuRoute,
+  children,
+}: {
+  me?: Employee;
+  rolesAllowed?: string[];
+  allowSupervisor?: boolean;
+  isManager?: boolean;
+  feature?: keyof NonNullable<Employee['features']>;
+  menuRoute?: string;
+  children: ReactElement;
+}) {
+  if (!me) return <Spinner />;
+  const f = me.features;
+  if (feature && f && f[feature] === false) {
+    return <Navigate to={HOME_PATH} replace />;
+  }
+  if (menuRoute && f?.hidden_menu_items?.includes(menuRoute)) {
+    return <Navigate to={HOME_PATH} replace />;
+  }
+  if (rolesAllowed && rolesAllowed.length > 0) {
+    const userRoles = me.roles ?? [];
+    const ok = rolesAllowed.some((r) => userRoles.includes(r)) || Boolean(allowSupervisor && isManager);
+    if (!ok) {
+      return <Navigate to={HOME_PATH} replace />;
+    }
+  }
+  return children;
 }
 
 function HomePage({
@@ -205,36 +241,120 @@ function Shell() {
           />
           <Route path="/" element={<Navigate to={HOME_PATH} replace />} />
           <Route path="/my-payslips" element={<MyPayslips />} />
-          <Route path="/payroll" element={<PayrollDashboard />} />
-          <Route path="/attendance" element={<AttendanceDashboard />} />
+          <Route
+            path="/payroll"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner']} feature="feature_ph_payroll" menuRoute="/payroll">
+                <PayrollDashboard />
+              </RequireRouteAccess>
+            }
+          />
+          <Route
+            path="/attendance"
+            element={
+              <RequireRouteAccess me={me.data} feature="feature_time_attendance" menuRoute="/attendance">
+                <AttendanceDashboard />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/kiosk" element={<KioskTerminal />} />
-          <Route path="/leaves" element={<LeavesDashboard />} />
+          <Route
+            path="/leaves"
+            element={
+              <RequireRouteAccess me={me.data} feature="feature_leave_management" menuRoute="/leaves">
+                <LeavesDashboard />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/goals/new" element={<NewGoal />} />
           <Route path="/goals/:id" element={<GoalDetail />} />
-          <Route path="/employees" element={<EmployeeDirectory />} />
-          <Route path="/executive-dashboard" element={<ExecutiveDashboard />} />
+          <Route
+            path="/employees"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner', 'manager']} allowSupervisor isManager={isManager} menuRoute="/employees">
+                <EmployeeDirectory />
+              </RequireRouteAccess>
+            }
+          />
+          <Route
+            path="/executive-dashboard"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner']} feature="feature_ph_payroll" menuRoute="/executive-dashboard">
+                <ExecutiveDashboard />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/ess" element={<EssPortal />} />
-          <Route path="/offboarding" element={<OffboardingDashboard />} />
+          <Route
+            path="/offboarding"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner']} menuRoute="/offboarding">
+                <OffboardingDashboard />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/operations" element={<OperationsHub />} />
-          <Route path="/recruitment" element={<RecruitmentAndAudit />} />
+          <Route
+            path="/recruitment"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner', 'manager']} menuRoute="/recruitment">
+                <RecruitmentAndAudit />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/employees/:employeeId/goals" element={<EmployeeGoals />} />
           <Route path="/employees/:employeeId/history" element={<EmployeeHistory />} />
           <Route path="/team" element={<Team />} />
           <Route path="/reviews" element={<Reviews />} />
           <Route path="/reviews/:id" element={<ReviewForm />} />
-          <Route path="/review-admin" element={<ReviewAdmin />} />
-          <Route path="/analytics" element={<Analytics />} />
-          <Route path="/reports" element={<Reports />} />
+          <Route
+            path="/review-admin"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner']} feature="feature_performance" menuRoute="/review-admin">
+                <ReviewAdmin />
+              </RequireRouteAccess>
+            }
+          />
+          <Route
+            path="/analytics"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner', 'manager']} allowSupervisor isManager={isManager} feature="feature_performance" menuRoute="/analytics">
+                <Analytics />
+              </RequireRouteAccess>
+            }
+          />
+          <Route
+            path="/reports"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner', 'manager']} menuRoute="/reports">
+                <Reports />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/requests" element={<Requests />} />
           <Route path="/competencies" element={<Competencies />} />
-          <Route path="/setup" element={<Setup />} />
+          <Route
+            path="/setup"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner']} menuRoute="/setup">
+                <Setup />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/feedback" element={<Feedback />} />
           <Route path="/development" element={<Development />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/monitoring" element={<Monitoring />} />
           <Route path="/unit" element={<UnitDashboard />} />
           <Route path="/pips" element={<Pips />} />
-          <Route path="/hr" element={<HrConsole />} />
+          <Route
+            path="/hr"
+            element={
+              <RequireRouteAccess me={me.data} rolesAllowed={['hr_admin', 'hr_partner']} menuRoute="/hr">
+                <HrConsole />
+              </RequireRouteAccess>
+            }
+          />
           <Route path="/kpis" element={<KpiLibrary />} />
           <Route path="/metrics" element={<Metrics />} />
           <Route path="/evaluations" element={<Evaluations />} />

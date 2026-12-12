@@ -178,23 +178,25 @@ export default function SuperadminLogin() {
           </button>
         </form>
 
-        <div style={{
-          marginTop: '20px',
-          padding: '12px',
-          backgroundColor: '#0a0f1d',
-          border: '1px solid #1f2937',
-          borderRadius: '6px',
-          fontSize: '14.5px',
-          color: '#9ca3af',
-          lineHeight: '1.5',
-        }}>
-          <div style={{ fontWeight: 600, color: '#e2e8f0', marginBottom: '4px' }}>Demo Superadmin Access:</div>
-          <div>Account: <code style={{ color: '#93c5fd' }}>superadmin@summitlogic.io</code></div>
-          <div>Password: <code style={{ color: '#93c5fd' }}>SuperAdminPassword123!</code></div>
-          <div style={{ marginTop: '4px', fontSize: '15px', color: '#6b7280' }}>
-            Also supports: <code style={{ color: '#a5b4fc' }}>admin@summitlogic.ph</code> / <code style={{ color: '#a5b4fc' }}>Password123!</code>
+        {import.meta.env.DEV && (
+          <div style={{
+            marginTop: '20px',
+            padding: '12px',
+            backgroundColor: '#0a0f1d',
+            border: '1px solid #1f2937',
+            borderRadius: '6px',
+            fontSize: '14.5px',
+            color: '#9ca3af',
+            lineHeight: '1.5',
+          }}>
+            <div style={{ fontWeight: 600, color: '#e2e8f0', marginBottom: '4px' }}>Local Dev Superadmin Access:</div>
+            <div>Account: <code style={{ color: '#93c5fd' }}>superadmin@summitlogic.io</code></div>
+            <div>Password: <code style={{ color: '#93c5fd' }}>SuperAdminPassword123!</code></div>
+            <div style={{ marginTop: '4px', fontSize: '15px', color: '#6b7280' }}>
+              Also supports: <code style={{ color: '#a5b4fc' }}>admin@summitlogic.ph</code> / <code style={{ color: '#a5b4fc' }}>Password123!</code>
+            </div>
           </div>
-        </div>
+        )}
 
         <div style={{
           marginTop: '20px',

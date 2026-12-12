@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { superadminApi, getSuperadminUser, clearSuperadminSession, setSaasSession } from '../../auth';
+import { superadminApi, getSuperadminUser, clearSuperadminSession } from '../../auth';
 
 interface TenantFeatureSet {
   feature_core_hr: boolean;
@@ -191,6 +191,7 @@ export default function SuperadminDashboard() {
   const [activeTenant, setActiveTenant] = useState<TenantRow | null>(null);
   const [savingFeatures, setSavingFeatures] = useState(false);
   const [actionSuccessMessage, setActionSuccessMessage] = useState<string | null>(null);
+  const [actionErrorMessage, setActionErrorMessage] = useState<string | null>(null);
 
   // New tenant form
   const [newOrg, setNewOrg] = useState(initialNewOrg);
@@ -253,7 +254,7 @@ export default function SuperadminDashboard() {
         prev.map((t) => (t.id === activeTenant.id ? { ...t, features: updated } : t)),
       );
     } catch (err: any) {
-      alert(`Error updating module: ${err.message}`);
+      setActionErrorMessage(`Error updating module: ${err.message}`);
     } finally {
       setSavingFeatures(false);
     }
@@ -278,7 +279,7 @@ export default function SuperadminDashboard() {
         prev.map((t) => (t.id === activeTenant.id ? { ...t, features: updated } : t)),
       );
     } catch (err: any) {
-      alert(`Error applying package preset: ${err.message}`);
+      setActionErrorMessage(`Error applying package preset: ${err.message}`);
     } finally {
       setSavingFeatures(false);
     }
@@ -301,7 +302,7 @@ export default function SuperadminDashboard() {
         prev.map((t) => (t.id === activeTenant.id ? { ...t, features: updated } : t)),
       );
     } catch (err: any) {
-      alert(`Error updating menu visibility: ${err.message}`);
+      setActionErrorMessage(`Error updating menu visibility: ${err.message}`);
     } finally {
       setSavingFeatures(false);
     }
@@ -318,12 +319,13 @@ export default function SuperadminDashboard() {
         setActiveTenant((prev) => prev ? { ...prev, status: status as any } : null);
       }
     } catch (err: any) {
-      alert(`Failed to change status: ${err.message}`);
+      setActionErrorMessage(`Failed to change status: ${err.message}`);
     }
   };
 
   const handleImpersonate = async (tenantId: string) => {
     try {
+      setActionErrorMessage(null);
       const data = await superadminApi<{
         token: string;
         employee: any;
@@ -332,10 +334,10 @@ export default function SuperadminDashboard() {
         features: any;
       }>(`/superadmin/tenants/${tenantId}/impersonate`, { method: 'POST' });
 
-      setSaasSession(data.token, data);
-      window.open('/home', '_blank');
+      const payload = encodeURIComponent(JSON.stringify(data));
+      window.open(`/login#impersonate=${payload}`, '_blank', 'noopener,noreferrer');
     } catch (err: any) {
-      alert(`Failed to impersonate tenant: ${err.message}`);
+      setActionErrorMessage(`Failed to impersonate tenant: ${err.message}`);
     }
   };
 
@@ -403,6 +405,29 @@ export default function SuperadminDashboard() {
 
       {/* Main Body */}
       <main style={{ padding: '20px 24px', width: '100%' }}>
+        {actionErrorMessage && (
+          <div style={{
+            padding: '12px 18px',
+            marginBottom: '16px',
+            backgroundColor: 'rgba(239, 68, 68, 0.15)',
+            border: '1px solid #ef4444',
+            borderRadius: '6px',
+            color: '#fca5a5',
+            fontSize: '15px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+          }}>
+            <span>{actionErrorMessage}</span>
+            <button
+              type="button"
+              onClick={() => setActionErrorMessage(null)}
+              style={{ background: 'none', border: 'none', color: '#fca5a5', cursor: 'pointer', fontWeight: 700 }}
+            >
+              ×
+            </button>
+          </div>
+        )}
         {actionSuccessMessage && (
           <div style={{
             padding: '12px 18px',

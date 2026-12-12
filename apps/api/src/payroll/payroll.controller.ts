@@ -11,6 +11,7 @@ import {
   UseGuards,
   ParseUUIDPipe,
   Res,
+  BadRequestException,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthGuard, type AuthenticatedRequest } from '../auth/auth.guard';
@@ -128,8 +129,12 @@ export class PayrollController {
     @Param('bank') bank: string,
     @Res() res: Response,
   ) {
-    const file = await this.payroll.generateDisbursementFile(req.auth, id, bank);
-    res.setHeader('Content-Type', 'text/csv');
+    const cleanBank = bank.trim().toUpperCase();
+    if (!['BPI', 'BDO', 'UNIONBANK', 'METROBANK', 'UNIVERSAL'].includes(cleanBank)) {
+      throw new BadRequestException('Unsupported bank format');
+    }
+    const file = await this.payroll.generateDisbursementFile(req.auth, id, cleanBank);
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     return res.send(file.content);
   }
@@ -141,11 +146,19 @@ export class PayrollController {
   async exportStatutoryReport(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Param('agency') agency: 'sss' | 'philhealth' | 'pagibig' | 'bir',
+    @Param('agency') agency: string,
     @Res() res: Response,
   ) {
-    const file = await this.payroll.generateStatutoryReport(req.auth, id, agency);
-    res.setHeader('Content-Type', 'text/csv');
+    const cleanAgency = agency.trim().toLowerCase();
+    if (!['sss', 'philhealth', 'pagibig', 'bir'].includes(cleanAgency)) {
+      throw new BadRequestException('Unsupported statutory agency');
+    }
+    const file = await this.payroll.generateStatutoryReport(
+      req.auth,
+      id,
+      cleanAgency as 'sss' | 'philhealth' | 'pagibig' | 'bir',
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
     return res.send(file.content);
   }
@@ -252,8 +265,11 @@ export class PayrollController {
   updateLoanStatus(
     @Req() req: AuthenticatedRequest,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body('status') status: 'active' | 'paused',
+    @Body('status') status: 'active' | 'paused' | 'fully_paid',
   ) {
+    if (!['active', 'paused', 'fully_paid'].includes(status)) {
+      throw new BadRequestException('status must be active, paused, or fully_paid');
+    }
     return this.payroll.updateLoanStatus(req.auth, id, status);
   }
 

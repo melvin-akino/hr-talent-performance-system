@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { z } from 'zod';
 import { DbService, type RequestContext } from '../db/db.service';
 import { toCsv } from '../common/csv';
+import { HR_ADMIN_ROLES, HR_AND_MANAGER_ROLES, requireRoles } from '../common/roles';
 
 /**
  * The report builder (requirements §7.2, F2).
@@ -239,6 +240,7 @@ export class ReportsService {
   // 1. Workforce & Demographics Report
   async workforceReport(ctx: RequestContext, q: WorkforceQuery) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES);
       const res = await client.query(
         `SELECT
            e.id AS "employeeId",
@@ -304,6 +306,7 @@ export class ReportsService {
   // 2. Statutory Contributions Master Summary
   async statutorySummaryReport(ctx: RequestContext, q: StatutorySummaryQuery) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `SELECT
            pr.id AS "runId",
@@ -379,6 +382,7 @@ export class ReportsService {
   // 3. Payroll Register & Branch Cost Summary
   async payrollRegisterReport(ctx: RequestContext, q: PayrollRegisterQuery) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `SELECT
            pli.id AS "lineItemId",
@@ -461,6 +465,7 @@ export class ReportsService {
   // 4. Attendance, Tardiness & Overtime Analysis
   async attendanceAnalysisReport(ctx: RequestContext, q: AttendanceAnalysisQuery) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES);
       const res = await client.query(
         `SELECT
            e.id AS "employeeId",
@@ -536,6 +541,7 @@ export class ReportsService {
   // 5. Leave Balances & Statutory Utilization
   async leaveUtilizationReport(ctx: RequestContext, q: LeaveUtilizationQuery) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES);
       const res = await client.query(
         `SELECT
            e.id AS "employeeId",
@@ -605,6 +611,7 @@ export class ReportsService {
   // 6. Performance Bell Curve & Rating Distribution
   async performanceDistributionReport(ctx: RequestContext, q: PerformanceDistributionQuery) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES);
       const res = await client.query(
         `SELECT
            COALESCE(d.name, 'All Units') AS "department",
@@ -653,6 +660,7 @@ export class ReportsService {
   // 7. Executive Outflow & Workforce Intelligence Dashboard
   async executiveDashboard(ctx: RequestContext) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       // A. Statutory Contributions Outflow
       const statRes = await client.query(`
         SELECT

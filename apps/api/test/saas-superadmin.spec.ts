@@ -23,7 +23,7 @@ describe('SaaS Platform & Superadmin End-to-End Suite', () => {
     h = await startHarness();
 
     // Insert a fresh superadmin for this test run
-    const hashed = hashPassword(testSuperadminPass);
+    const hashed = await hashPassword(testSuperadminPass);
     await h.admin.query(
       `INSERT INTO app.platform_superadmin (email, password_hash, full_name, is_active)
        VALUES ($1, $2, 'Test Platform Superadmin', TRUE)`,

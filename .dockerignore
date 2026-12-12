@@ -27,3 +27,8 @@ test
 **/coverage
 docker-compose*.yml
 README.md
+*.bak
+**/*.bak
+*.tar
+*.tar.gz
+ops/deploy/*.tar*

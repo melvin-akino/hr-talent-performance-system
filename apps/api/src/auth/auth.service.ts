@@ -3,7 +3,7 @@ import { SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { DbService } from '../db/db.service';
 import { config } from '../config/config';
-import { verifyPassword } from '../common/crypto';
+import { verifyPasswordConstantTime } from '../common/crypto';
 import { logger } from '../common/logger';
 
 export interface TenantFeatures {
@@ -23,7 +23,7 @@ export interface TenantFeatures {
 
 @Injectable()
 export class AuthService {
-  private readonly secretKey = new TextEncoder().encode(config.JWT_SECRET);
+  private readonly secretKey = config.JWT_SECRET ? new TextEncoder().encode(config.JWT_SECRET) : null;
 
   constructor(private readonly db: DbService) {}
 
@@ -34,6 +34,10 @@ export class AuthService {
     roles: string[];
     features: TenantFeatures;
   }> {
+    if (!this.secretKey) {
+      throw new UnauthorizedException('Native password login is disabled');
+    }
+
     const trimmedEmail = email.trim().toLowerCase();
     const requestId = randomUUID();
 
@@ -59,18 +63,14 @@ export class AuthService {
       return res.rows[0] ?? null;
     });
 
-    if (!record) {
-      logger.warn({ email: trimmedEmail }, 'login failed: user not found');
+    const validPass = await verifyPasswordConstantTime(pass, record?.password_hash);
+    if (!record || !validPass || !record.is_verified) {
+      logger.warn({ reason: record ? 'invalid_password' : 'not_found' }, 'login failed');
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    if (!verifyPassword(pass, record.password_hash)) {
-      logger.warn({ email: trimmedEmail }, 'login failed: invalid password');
-      throw new UnauthorizedException('Invalid email or password');
-    }
-
-    if (record.org_status === 'suspended') {
-      throw new UnauthorizedException('Company account is suspended. Please contact platform administrator.');
+    if (record.org_status === 'suspended' || record.org_status === 'cancelled') {
+      throw new UnauthorizedException('Company account is inactive. Please contact platform administrator.');
     }
 
     // Fetch user roles & active tenant features

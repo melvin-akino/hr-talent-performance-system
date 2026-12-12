@@ -1,6 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { api } from '../../auth';
+import { currentUser } from '../../auth';
+
+const KIOSK_TOKEN_STORAGE_KEY = 'hr_kiosk_token';
+
+function readInitialKioskToken(): string | null {
+  try {
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const searchParams = new URLSearchParams(window.location.search);
+    const fromUrl = hashParams.get('kioskToken') || searchParams.get('kioskToken');
+    if (fromUrl && fromUrl.trim()) {
+      const cleaned = fromUrl.trim();
+      window.localStorage.setItem(KIOSK_TOKEN_STORAGE_KEY, cleaned);
+      window.history.replaceState(null, '', window.location.pathname);
+      return cleaned;
+    }
+    return window.localStorage.getItem(KIOSK_TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
 interface KioskPunchResponse {
   message: string;
@@ -22,12 +41,23 @@ interface KioskPunchResponse {
 
 interface Branch {
   id: string;
+  code?: string;
   name: string;
   city?: string;
+  region?: string;
+}
+
+interface KioskInfoResponse {
+  orgId: string;
+  branchId: string | null;
+  branches: Branch[];
 }
 
 export default function KioskTerminal() {
   const [time, setTime] = useState(new Date());
+  const [kioskToken, setKioskToken] = useState<string | null>(() => readInitialKioskToken());
+  const [pairingTokenInput, setPairingTokenInput] = useState('');
+  const [pairingError, setPairingError] = useState<string | null>(null);
   const [employeeNumber, setEmployeeNumber] = useState('');
   const [pin, setPin] = useState('');
   const [activeInput, setActiveInput] = useState<'empNo' | 'pin'>('empNo');
@@ -58,30 +88,123 @@ export default function KioskTerminal() {
     return () => clearTimeout(cd);
   }, [resetCountdown, successInfo]);
 
-  // Fetch branches for kiosk selection
-  const branchesQuery = useQuery({
-    queryKey: ['kiosk-branches'],
-    queryFn: async () => {
-      try {
-        return await api<Branch[]>('/attendance/branches');
-      } catch {
-        return [];
+  const buildKioskHeaders = useCallback(async (includeJsonContentType = false): Promise<Record<string, string>> => {
+    const headers: Record<string, string> = {};
+    if (includeJsonContentType) headers['Content-Type'] = 'application/json';
+    if (kioskToken) {
+      headers['X-Kiosk-Token'] = kioskToken;
+    } else {
+      const user = await currentUser();
+      if (user?.access_token) {
+        headers['Authorization'] = `Bearer ${user.access_token}`;
       }
+    }
+    return headers;
+  }, [kioskToken]);
+
+  const sessionUserQuery = useQuery({
+    queryKey: ['kiosk-session-user'],
+    queryFn: () => currentUser(),
+    staleTime: 60_000,
+  });
+
+  // Fetch kiosk scope & branches directly via fetch so 401 never triggers /login redirect
+  const kioskInfoQuery = useQuery<KioskInfoResponse | null>({
+    queryKey: ['kiosk-info', kioskToken, Boolean(sessionUserQuery.data?.access_token)],
+    queryFn: async () => {
+      const headers = await buildKioskHeaders(false);
+      if (!headers['X-Kiosk-Token'] && !headers['Authorization']) {
+        return null;
+      }
+      const res = await fetch('/api/attendance/kiosk/info', { headers });
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403) {
+          return null;
+        }
+        throw new Error(`Kiosk status check failed (${res.status})`);
+      }
+      return (await res.json()) as KioskInfoResponse;
+    },
+    retry: false,
+  });
+
+  useEffect(() => {
+    if (kioskInfoQuery.data?.branchId && !selectedBranchId) {
+      setSelectedBranchId(kioskInfoQuery.data.branchId);
+    }
+  }, [kioskInfoQuery.data?.branchId, selectedBranchId]);
+
+  const pairDeviceMutation = useMutation({
+    mutationFn: async () => {
+      setPairingError(null);
+      const user = await currentUser();
+      if (!user?.access_token) {
+        throw new Error('Sign in as HR or Manager or paste a kiosk token.');
+      }
+      const res = await fetch('/api/attendance/kiosk/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${user.access_token}`,
+        },
+        body: JSON.stringify({ branchId: selectedBranchId || undefined }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.message || `Unable to pair kiosk (${res.status})`);
+      }
+      const data = (await res.json()) as { token: string };
+      window.localStorage.setItem(KIOSK_TOKEN_STORAGE_KEY, data.token);
+      setKioskToken(data.token);
+      return data.token;
+    },
+    onError: (err: any) => {
+      setPairingError(err?.message || 'Unable to pair terminal.');
     },
   });
+
+  const handleSaveManualToken = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = pairingTokenInput.trim();
+    if (!cleaned) {
+      setPairingError('Paste a valid kiosk terminal token from HR.');
+      return;
+    }
+    setPairingError(null);
+    window.localStorage.setItem(KIOSK_TOKEN_STORAGE_KEY, cleaned);
+    setKioskToken(cleaned);
+    setPairingTokenInput('');
+  };
+
+  const handleUnpairDevice = () => {
+    window.localStorage.removeItem(KIOSK_TOKEN_STORAGE_KEY);
+    setKioskToken(null);
+    setSuccessInfo(null);
+    setErrorMessage(null);
+  };
 
   const punchMutation = useMutation({
     mutationFn: async () => {
       setErrorMessage(null);
-      return api<KioskPunchResponse>('/attendance/kiosk/punch', {
+      const headers = await buildKioskHeaders(true);
+      if (!headers['X-Kiosk-Token'] && !headers['Authorization']) {
+        throw new Error('Kiosk terminal is not paired. Please pair this device first.');
+      }
+      const res = await fetch('/api/attendance/kiosk/punch', {
         method: 'POST',
-        body: {
+        headers,
+        body: JSON.stringify({
           employeeNumber: employeeNumber.trim(),
           pin: pin.trim(),
           punchType,
           branchId: selectedBranchId || undefined,
-        },
+        }),
       });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.message || `Verification failed (${res.status})`);
+      }
+      return (await res.json()) as KioskPunchResponse;
     },
     onSuccess: (data) => {
       setSuccessInfo(data);
@@ -93,33 +216,31 @@ export default function KioskTerminal() {
     },
   });
 
-  const handleKeyPress = (char: string) => {
+  const handleKeyPress = useCallback((char: string) => {
     if (activeInput === 'empNo') {
       setEmployeeNumber((prev) => prev + char);
-    } else {
-      if (pin.length < 6) {
-        setPin((prev) => prev + char);
-      }
+    } else if (/^\d$/.test(char)) {
+      setPin((prev) => (prev.length < 8 ? prev + char : prev));
     }
-  };
+  }, [activeInput]);
 
-  const handleBackspace = () => {
+  const handleBackspace = useCallback(() => {
     if (activeInput === 'empNo') {
       setEmployeeNumber((prev) => prev.slice(0, -1));
     } else {
       setPin((prev) => prev.slice(0, -1));
     }
-  };
+  }, [activeInput]);
 
-  const handleClear = () => {
+  const handleClear = useCallback(() => {
     if (activeInput === 'empNo') {
       setEmployeeNumber('');
     } else {
       setPin('');
     }
-  };
+  }, [activeInput]);
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = useCallback((e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!employeeNumber.trim()) {
       setActiveInput('empNo');
@@ -128,11 +249,55 @@ export default function KioskTerminal() {
     }
     if (!pin.trim()) {
       setActiveInput('pin');
-      setErrorMessage('Please enter your 4-6 digit Passcode');
+      setErrorMessage('Please enter your 4-8 digit Passcode');
       return;
     }
     punchMutation.mutate();
-  };
+  }, [employeeNumber, pin, punchMutation]);
+
+  const isPaired = Boolean(kioskInfoQuery.data);
+
+  useEffect(() => {
+    if (!isPaired || successInfo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        setActiveInput((prev) => (prev === 'empNo' ? 'pin' : 'empNo'));
+        return;
+      }
+      if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleBackspace();
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        handleClear();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (activeInput === 'empNo' && employeeNumber.trim() && !pin.trim()) {
+          setActiveInput('pin');
+        } else {
+          handleSubmit();
+        }
+        return;
+      }
+      if (/^[a-zA-Z0-9-]$/.test(e.key)) {
+        if (activeInput === 'empNo' || /^\d$/.test(e.key)) {
+          e.preventDefault();
+          handleKeyPress(e.key);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPaired, successInfo, activeInput, employeeNumber, pin, handleBackspace, handleClear, handleKeyPress, handleSubmit]);
 
   const timeFormatted = time.toLocaleTimeString('en-US', {
     hour: '2-digit',
@@ -194,7 +359,7 @@ export default function KioskTerminal() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          {branchesQuery.data && branchesQuery.data.length > 0 && (
+          {kioskInfoQuery.data?.branches && kioskInfoQuery.data.branches.length > 0 && (
             <select
               value={selectedBranchId}
               onChange={(e) => setSelectedBranchId(e.target.value)}
@@ -209,12 +374,30 @@ export default function KioskTerminal() {
               }}
             >
               <option value="">🏢 Main Office / All Branches</option>
-              {branchesQuery.data.map((b) => (
+              {kioskInfoQuery.data.branches.map((b) => (
                 <option key={b.id} value={b.id}>
-                  {b.name} {b.city ? `(${b.city})` : ''}
+                  {b.name} {b.city ? `(${b.city})` : b.region ? `(${b.region})` : ''}
                 </option>
               ))}
             </select>
+          )}
+
+          {kioskToken && (
+            <button
+              type="button"
+              onClick={handleUnpairDevice}
+              style={{
+                fontSize: '13.5px',
+                color: '#cbd5e1',
+                backgroundColor: 'transparent',
+                padding: '6px 12px',
+                border: '1px solid #334155',
+                borderRadius: '6px',
+                cursor: 'pointer',
+              }}
+            >
+              Unpair Device
+            </button>
           )}
 
           <a
@@ -259,8 +442,105 @@ export default function KioskTerminal() {
           </div>
         </div>
 
-        {/* Punch State Feedback Modal / Overlay */}
-        {successInfo ? (
+        {/* Kiosk Pairing Gate / Punch Feedback / Kiosk Keypad */}
+        {kioskInfoQuery.isLoading ? (
+          <div style={{ color: '#94a3b8', fontSize: '16px', padding: '24px' }}>
+            Verifying kiosk terminal authorization...
+          </div>
+        ) : !isPaired ? (
+          <div style={{
+            width: '100%',
+            maxWidth: '520px',
+            backgroundColor: '#0f172a',
+            border: '1px solid #334155',
+            borderRadius: '20px',
+            padding: '28px',
+            boxShadow: '0 20px 45px rgba(0,0,0,0.5)',
+          }}>
+            <h2 style={{ margin: '0 0 8px 0', fontSize: '20px', color: '#f8fafc' }}>
+              Pair Kiosk Terminal
+            </h2>
+            <p style={{ margin: '0 0 18px 0', fontSize: '14.5px', color: '#94a3b8', lineHeight: 1.5 }}>
+              This biometric station requires an HR-provisioned device token or an active HR/Manager session to clock employees in and out.
+            </p>
+
+            {pairingError && (
+              <div style={{
+                backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                border: '1px solid #ef4444',
+                color: '#fca5a5',
+                padding: '10px 14px',
+                borderRadius: '8px',
+                marginBottom: '16px',
+                fontSize: '14px',
+              }}>
+                {pairingError}
+              </div>
+            )}
+
+            {sessionUserQuery.data?.access_token ? (
+              <button
+                type="button"
+                disabled={pairDeviceMutation.isPending}
+                onClick={() => pairDeviceMutation.mutate()}
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  borderRadius: '10px',
+                  border: 'none',
+                  backgroundColor: '#2563eb',
+                  color: '#ffffff',
+                  fontSize: '15px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  marginBottom: '18px',
+                }}
+              >
+                {pairDeviceMutation.isPending ? 'Pairing Terminal...' : 'Pair This Terminal with Current HR/Manager Session'}
+              </button>
+            ) : (
+              <div style={{ marginBottom: '16px', fontSize: '13.5px', color: '#cbd5e1' }}>
+                Open the kiosk link from <strong>Attendance → Kiosk Terminal Setup</strong> or paste a pairing token below.
+              </div>
+            )}
+
+            <form onSubmit={handleSaveManualToken} style={{ display: 'grid', gap: '10px' }}>
+              <label style={{ fontSize: '13.5px', fontWeight: 600, color: '#cbd5e1' }}>
+                Manual Kiosk Token
+              </label>
+              <input
+                type="password"
+                value={pairingTokenInput}
+                onChange={(e) => setPairingTokenInput(e.target.value)}
+                placeholder="Paste kiosk pairing token..."
+                style={{
+                  width: '100%',
+                  boxSizing: 'border-box',
+                  padding: '10px 12px',
+                  borderRadius: '8px',
+                  border: '1px solid #334155',
+                  backgroundColor: '#090d16',
+                  color: '#f8fafc',
+                  fontSize: '14px',
+                }}
+              />
+              <button
+                type="submit"
+                style={{
+                  padding: '12px',
+                  borderRadius: '8px',
+                  border: '1px solid #334155',
+                  backgroundColor: '#1e293b',
+                  color: '#f8fafc',
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
+                Save Device Token
+              </button>
+            </form>
+          </div>
+        ) : successInfo ? (
           <div style={{
             width: '100%',
             maxWidth: '560px',
@@ -437,7 +717,7 @@ export default function KioskTerminal() {
                 }}
               >
                 <div style={{ fontSize: '14.5px', textTransform: 'uppercase', color: '#94a3b8', fontWeight: 600 }}>
-                  2. Passcode (4-6 Digits)
+                  2. Passcode (4-8 Digits)
                 </div>
                 <div style={{
                   fontSize: '22px',
@@ -452,19 +732,7 @@ export default function KioskTerminal() {
               </div>
             </div>
 
-            {/* Direct Keyboard input support */}
-            <form onSubmit={handleSubmit} style={{ display: 'none' }}>
-              <input
-                type="text"
-                value={employeeNumber}
-                onChange={(e) => setEmployeeNumber(e.target.value)}
-              />
-              <input
-                type="password"
-                value={pin}
-                onChange={(e) => setPin(e.target.value)}
-              />
-            </form>
+            {/* Keyboard input active via window keydown listener (Tab switches field, Enter submits) */}
 
             {/* Touch Numpad */}
             <div style={{
@@ -586,11 +854,11 @@ export default function KioskTerminal() {
               justifyContent: 'space-between',
               alignItems: 'center',
               marginTop: '16px',
-              fontSize: '15px',
+              fontSize: '14px',
               color: '#64748b',
             }}>
-              <div>Default passcode for testing: <strong>1234</strong></div>
-              <div>HR Self-Enrollment Active</div>
+              <div>Keyboard supported (Tab to switch field, Enter to punch)</div>
+              <div>Paired Kiosk Active</div>
             </div>
           </div>
         )}

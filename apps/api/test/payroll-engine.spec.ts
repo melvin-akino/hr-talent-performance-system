@@ -198,6 +198,8 @@ describe('Philippine Statutory Payroll Engine & Multi-Branch Architecture', () =
     let orgId: string;
     let tenantAdminToken: string;
     let employeeId: string;
+    let checkerToken: string;
+    let checkerEmployeeId: string;
     let branchId: string;
     let payrollRunId: string;
 
@@ -206,6 +208,8 @@ describe('Philippine Statutory Payroll Engine & Multi-Branch Architecture', () =
     const orgCode = `PAY${Math.floor(100 + Math.random() * 900)}`;
     const adminEmail = `payadmin-${randomUUID().slice(0, 6)}@enterprise.ph`;
     const adminPass = 'PayAdminPass123!';
+    const checkerEmail = `paychecker-${randomUUID().slice(0, 6)}@enterprise.ph`;
+    const checkerPass = 'PayCheckerPass123!';
 
     beforeAll(async () => {
       h = await startHarness();
@@ -214,7 +218,7 @@ describe('Philippine Statutory Payroll Engine & Multi-Branch Architecture', () =
       await h.admin.query(
         `INSERT INTO app.platform_superadmin (email, password_hash, full_name, is_active)
          VALUES ($1, $2, 'Super Admin', TRUE)`,
-        [superEmail.toLowerCase(), hashPassword(superPass)],
+        [superEmail.toLowerCase(), await hashPassword(superPass)],
       );
 
       // Superadmin login
@@ -249,6 +253,30 @@ describe('Philippine Statutory Payroll Engine & Multi-Branch Architecture', () =
         .send({ email: adminEmail, password: adminPass });
       tenantAdminToken = authRes.body.token;
       employeeId = authRes.body.employee.id;
+
+      // Seed a second HR Admin (Maker-Checker approver)
+      const checkerPassHash = await hashPassword(checkerPass);
+      const checkerEmpRes = await h.admin.query<{ id: string }>(
+        `INSERT INTO employee (org_id, employee_no, first_name, last_name, work_email, hired_on, status)
+         VALUES ($1, 'EMP-CHECKER', 'Maria', 'Santos', $2, CURRENT_DATE, 'active')
+         RETURNING id`,
+        [orgId, checkerEmail],
+      );
+      checkerEmployeeId = checkerEmpRes.rows[0]!.id;
+      await h.admin.query(
+        `INSERT INTO app.user_credential (employee_id, org_id, email, password_hash, is_verified, must_change_password)
+         VALUES ($1, $2, $3, $4, TRUE, FALSE)`,
+        [checkerEmployeeId, orgId, checkerEmail, checkerPassHash],
+      );
+      await h.admin.query(
+        `INSERT INTO role_assignment (org_id, employee_id, role_id, effective_from)
+         SELECT $1, $2, id, CURRENT_DATE FROM app_role WHERE org_id = $1 AND code = 'hr_admin'`,
+        [orgId, checkerEmployeeId],
+      );
+      const checkerAuthRes = await request(h.url)
+        .post('/auth/login')
+        .send({ email: checkerEmail, password: checkerPass });
+      checkerToken = checkerAuthRes.body.token;
     }, 120_000);
 
     afterAll(async () => {
@@ -393,13 +421,20 @@ describe('Philippine Statutory Payroll Engine & Multi-Branch Architecture', () =
     });
 
     it('approves computed payroll run', async () => {
-      const res = await request(h.url)
+      // Maker-Checker blocks self-approval by the preparer
+      const selfRes = await request(h.url)
         .post(`/payroll/runs/${payrollRunId}/approve`)
         .set('Authorization', `Bearer ${tenantAdminToken}`);
+      expect(selfRes.status).toBe(403);
+
+      // A separate authorized HR Admin approves
+      const res = await request(h.url)
+        .post(`/payroll/runs/${payrollRunId}/approve`)
+        .set('Authorization', `Bearer ${checkerToken}`);
 
       expect(res.status).toBe(201);
       expect(res.body.status).toBe('approved');
-      expect(res.body.approved_by).toBe(employeeId);
+      expect(res.body.approved_by).toBe(checkerEmployeeId);
     });
 
     it('disburses approved payroll run and marks line items as paid', async () => {

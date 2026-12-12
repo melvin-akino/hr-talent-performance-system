@@ -4,6 +4,7 @@ import {
 import { z } from 'zod';
 import type { PoolClient } from 'pg';
 import { DbService, RequestContext } from '../db/db.service';
+import { requireRoles, HR_ADMIN_ROLES } from '../common/roles';
 
 /**
  * The levels an org unit can be, ordered as they nest — which is also the order
@@ -427,11 +428,43 @@ export class ReferenceDataService {
   }
 
   async updateHrSettings(ctx: RequestContext, payload: any) {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new BadRequestException('Settings payload must be an object');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES, 'Only HR Administrators can modify system HR settings');
       await this.getHrSettings(ctx);
 
       const fields: string[] = [];
       const values: any[] = [];
+
+      const numericKeys = new Set([
+        'standard_working_days_per_week',
+        'standard_hours_per_day',
+        'probationary_months',
+        'retirement_age',
+        'grace_period_mins',
+        'tardiness_monthly_threshold',
+        'cutoff_1_start',
+        'cutoff_1_end',
+        'cutoff_2_start',
+        'cutoff_2_end',
+        'payout_day_quindena_1',
+        'payout_day_quindena_2',
+        'thirteenth_month_tax_exempt_ceiling',
+        'service_charge_staff_share_pct',
+      ]);
+
+      const booleanKeys = new Set([
+        'overtime_approval_required',
+        'enable_kiosk_camera',
+        'require_kiosk_passcode',
+        'allow_mobile_attendance',
+        'train_tax_active',
+        'sss_wisp_active',
+        'service_charge_enabled',
+        'enforce_payroll_maker_checker',
+      ]);
 
       const allowedKeys = [
         'company_registered_name',
@@ -475,7 +508,20 @@ export class ReferenceDataService {
 
       for (const key of allowedKeys) {
         if (payload[key] !== undefined) {
-          values.push(payload[key]);
+          let val = payload[key];
+          if (numericKeys.has(key)) {
+            const num = Number(val);
+            if (!Number.isFinite(num) || num < 0) {
+              throw new BadRequestException(`${key} must be a non-negative number`);
+            }
+            if (key === 'service_charge_staff_share_pct' && num > 100) {
+              throw new BadRequestException('service_charge_staff_share_pct cannot exceed 100');
+            }
+            val = num;
+          } else if (booleanKeys.has(key) && typeof val !== 'boolean') {
+            throw new BadRequestException(`${key} must be a boolean`);
+          }
+          values.push(val);
           fields.push(`${key} = $${values.length}`);
         }
       }
@@ -604,6 +650,7 @@ export class ReferenceDataService {
       throw new BadRequestException('Branch code and name are required');
     }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await this.wrap(() => client.query(
         `INSERT INTO branch (
            org_id, code, name, region, address, bir_rdo_code,
@@ -641,6 +688,7 @@ export class ReferenceDataService {
     },
   ) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await this.wrap(() => client.query(
         `UPDATE branch
             SET code = COALESCE($1, code),
@@ -675,6 +723,7 @@ export class ReferenceDataService {
 
   async deleteBranch(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const check = await client.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt FROM employee_compensation WHERE branch_id = $1`,
         [id],
@@ -767,6 +816,7 @@ export class ReferenceDataService {
     },
   ) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await this.wrap(() => client.query(
         `UPDATE attendance_shift
             SET code = COALESCE($1, code),
@@ -799,6 +849,7 @@ export class ReferenceDataService {
 
   async deleteShift(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `DELETE FROM attendance_shift WHERE id = $1 AND org_id = app.current_org_id() RETURNING id`,
         [id],
@@ -822,6 +873,7 @@ export class ReferenceDataService {
     },
   ) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await this.wrap(() => client.query(
         `UPDATE leave_type
             SET name = COALESCE($1, name),
@@ -852,6 +904,7 @@ export class ReferenceDataService {
 
   async deleteLeaveType(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const check = await client.query<{ cnt: number }>(
         `SELECT count(*)::int AS cnt FROM leave_request WHERE leave_type_id = $1`,
         [id],
@@ -872,33 +925,43 @@ export class ReferenceDataService {
     ctx: RequestContext,
     id: string,
     dto: {
-      gradeCode?: string;
-      gradeName?: string;
-      minMonthlyRate?: number;
-      maxMonthlyRate?: number;
-      industryType?: string;
+      jobRankId?: string;
       region?: string;
+      minSalary?: number;
+      midSalary?: number;
+      maxSalary?: number;
+      isActive?: boolean;
     },
   ) {
+    for (const [k, v] of [
+      ['minSalary', dto.minSalary],
+      ['midSalary', dto.midSalary],
+      ['maxSalary', dto.maxSalary],
+    ] as const) {
+      if (v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0)) {
+        throw new BadRequestException(`${k} must be a non-negative number`);
+      }
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await this.wrap(() => client.query(
         `UPDATE salary_grade_matrix
-            SET grade_code = COALESCE($1, grade_code),
-                grade_name = COALESCE($2, grade_name),
-                min_monthly_rate = COALESCE($3, min_monthly_rate),
-                max_monthly_rate = COALESCE($4, max_monthly_rate),
-                industry_type = COALESCE($5, industry_type),
-                region = COALESCE($6, region),
+            SET job_rank_id = COALESCE($1, job_rank_id),
+                region = COALESCE($2, region),
+                min_salary = COALESCE($3, min_salary),
+                mid_salary = COALESCE($4, mid_salary),
+                max_salary = COALESCE($5, max_salary),
+                is_active = COALESCE($6, is_active),
                 updated_at = now()
           WHERE id = $7 AND org_id = app.current_org_id()
           RETURNING *`,
         [
-          dto.gradeCode ? dto.gradeCode.trim().toUpperCase() : null,
-          dto.gradeName ? dto.gradeName.trim() : null,
-          dto.minMonthlyRate ?? null,
-          dto.maxMonthlyRate ?? null,
-          dto.industryType ?? null,
-          dto.region ?? null,
+          dto.jobRankId ?? null,
+          dto.region ? dto.region.trim() : null,
+          dto.minSalary ?? null,
+          dto.midSalary ?? null,
+          dto.maxSalary ?? null,
+          dto.isActive ?? null,
           id,
         ],
       ));
@@ -909,6 +972,7 @@ export class ReferenceDataService {
 
   async deleteSalaryMatrix(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `DELETE FROM salary_grade_matrix WHERE id = $1 AND org_id = app.current_org_id() RETURNING id`,
         [id],

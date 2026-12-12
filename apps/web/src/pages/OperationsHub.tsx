@@ -196,7 +196,7 @@ export default function OperationsHub() {
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: 4 }}>Amount (₱)</label>
-                <input type="number" className="input" placeholder="0.00" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} />
+                <input type="number" min="0.01" step="0.01" className="input" placeholder="0.00" value={expForm.amount} onChange={(e) => setExpForm({ ...expForm, amount: e.target.value })} />
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: 4 }}>OR / Receipt Ref</label>
@@ -209,13 +209,23 @@ export default function OperationsHub() {
             </div>
             <ErrorNote error={submitExp.error} />
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-              <Btn variant="primary" disabled={submitExp.isPending || !expForm.description.trim() || !expForm.amount} onClick={() => submitExp.mutate()}>
+              <Btn
+                variant="primary"
+                disabled={
+                  submitExp.isPending ||
+                  !expForm.description.trim() ||
+                  !Number.isFinite(Number(expForm.amount)) ||
+                  Number(expForm.amount) <= 0
+                }
+                onClick={() => submitExp.mutate()}
+              >
                 {submitExp.isPending ? 'Submitting...' : 'Submit Claim'}
               </Btn>
             </div>
           </Card>
 
           <Card kicker="Expense Claims Ledger">
+            <ErrorNote error={reviewExp.error} />
             {expenses.isLoading ? <Spinner /> : (expenses.data ?? []).length === 0 ? (
               <EmptyState title="No expense claims filed yet" />
             ) : (
@@ -244,12 +254,12 @@ export default function OperationsHub() {
                         <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {isMgrOrHr && x.status === 'pending' && (
                             <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                              <Btn variant="primary" onClick={() => reviewExp.mutate({ id: x.id, action: 'approve' })}>Approve</Btn>
-                              <Btn variant="secondary" onClick={() => reviewExp.mutate({ id: x.id, action: 'reject' })}>Reject</Btn>
+                              <Btn variant="primary" disabled={reviewExp.isPending} onClick={() => reviewExp.mutate({ id: x.id, action: 'approve' })}>Approve</Btn>
+                              <Btn variant="secondary" disabled={reviewExp.isPending} onClick={() => reviewExp.mutate({ id: x.id, action: 'reject' })}>Reject</Btn>
                             </div>
                           )}
                           {isMgrOrHr && x.status === 'approved' && (
-                            <Btn variant="primary" onClick={() => reviewExp.mutate({ id: x.id, action: 'mark-paid' })}>Mark Paid</Btn>
+                            <Btn variant="primary" disabled={reviewExp.isPending} onClick={() => reviewExp.mutate({ id: x.id, action: 'mark-paid' })}>Mark Paid</Btn>
                           )}
                         </td>
                       </tr>
@@ -396,6 +406,7 @@ export default function OperationsHub() {
           )}
 
           <Card kicker="Asset Inventory & Accountability">
+            <ErrorNote error={returnAsset.error} />
             {assets.isLoading ? <Spinner /> : (assets.data ?? []).length === 0 ? (
               <EmptyState title="No company assets tracked yet" />
             ) : (
@@ -421,7 +432,7 @@ export default function OperationsHub() {
                         <td><Tag tone={a.status === 'assigned' ? 'accent' : 'neutral'}>{a.status}</Tag></td>
                         <td style={{ textAlign: 'right' }}>
                           {isMgrOrHr && a.assigned_to && (
-                            <Btn variant="secondary" onClick={() => returnAsset.mutate(a.id)}>
+                            <Btn variant="secondary" disabled={returnAsset.isPending} onClick={() => returnAsset.mutate(a.id)}>
                               Mark Returned
                             </Btn>
                           )}

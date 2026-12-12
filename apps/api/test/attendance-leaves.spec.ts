@@ -104,7 +104,7 @@ describe('Philippine Time & Attendance, Statutory Leaves, and Payroll Interconne
       await h.admin.query(
         `INSERT INTO app.platform_superadmin (email, password_hash, full_name, is_active)
          VALUES ($1, $2, 'Super Admin Phase 3', TRUE)`,
-        [superEmail.toLowerCase(), hashPassword(superPass)],
+        [superEmail.toLowerCase(), await hashPassword(superPass)],
       );
 
       // Superadmin login

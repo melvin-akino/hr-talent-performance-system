@@ -349,7 +349,7 @@ export default function OffboardingDashboard() {
                     </strong>
                   </div>
                 </div>
-                <ErrorNote error={releasePay.error || computePay.error} />
+                <ErrorNote error={releasePay.error || computePay.error || updateItem.error} />
               </Card>
             );
           })}

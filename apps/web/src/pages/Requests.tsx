@@ -70,6 +70,11 @@ export default function Requests() {
     void qc.invalidateQueries({ queryKey: ['notifications'] });
   };
 
+  const withdraw = useMutation({
+    mutationFn: (id: string) => api(`/requests/${id}/withdrawal`, { method: 'PATCH' }),
+    onSuccess: refresh,
+  });
+
   if (list.error) return <ErrorNote error={list.error} />;
   if (list.isLoading || me.isLoading) return <Spinner />;
 
@@ -95,6 +100,8 @@ export default function Requests() {
         <Btn variant="primary" onClick={() => setComposing(true)}>Raise a request</Btn>
       </PageHead>
 
+      <ErrorNote error={withdraw.error} />
+
       {all.length === 0 && (
         <EmptyState title="No requests">
           When a section needs something outside the standard cycle — a
@@ -113,10 +120,8 @@ export default function Requests() {
         <Card kicker="Yours" title="Requests you raised">
           <RequestTable
             rows={mine}
-            onWithdraw={async (r) => {
-              await api(`/requests/${r.id}/withdrawal`, { method: 'PATCH' });
-              refresh();
-            }}
+            withdrawing={withdraw.isPending}
+            onWithdraw={(r) => withdraw.mutate(r.id)}
           />
         </Card>
       )}
@@ -153,10 +158,11 @@ export default function Requests() {
 }
 
 function RequestTable(
-  { rows, onDecide, onWithdraw }: {
+  { rows, onDecide, onWithdraw, withdrawing }: {
     rows: Req[];
     onDecide?: (r: Req) => void;
     onWithdraw?: (r: Req) => void | Promise<void>;
+    withdrawing?: boolean;
   },
 ) {
   return (
@@ -198,7 +204,9 @@ function RequestTable(
               <td style={{ whiteSpace: 'nowrap' }}>
                 {onDecide && <Btn onClick={() => onDecide(r)}>Decide</Btn>}
                 {onWithdraw && (r.state === 'submitted' || r.state === 'draft') && (
-                  <Btn onClick={() => void onWithdraw(r)}>Withdraw</Btn>
+                  <Btn disabled={withdrawing} onClick={() => void onWithdraw(r)}>
+                    {withdrawing ? 'Withdrawing...' : 'Withdraw'}
+                  </Btn>
                 )}
               </td>
             </tr>

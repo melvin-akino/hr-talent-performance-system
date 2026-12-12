@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, getSaasToken, resolveApiPath } from '../auth';
+import { api, currentUser, resolveApiPath } from '../auth';
 import type { Employee } from '../types';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Btn, Card, EmptyState, PageHead, Section, Tag } from '../components/ds';
@@ -78,6 +78,7 @@ export default function EssPortal() {
   const [activeTab, setActiveTab] = useState<'bulletins' | 'profile' | 'coe' | 'documents'>('bulletins');
 
   // 201 File Vault upload state
+  const [docError, setDocError] = useState<string | null>(null);
   const [docForm, setDocForm] = useState({
     employeeId: '',
     docType: 'policy',
@@ -177,16 +178,34 @@ export default function EssPortal() {
   });
 
   const downloadDoc = async (id: string, fileName: string) => {
-    const token = getSaasToken();
-    const res = await fetch(resolveApiPath(`/ess/documents/${id}/download`), {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    a.click();
+    setDocError(null);
+    let url: string | null = null;
+    try {
+      const user = await currentUser();
+      const token = user?.access_token;
+      const res = await fetch(resolveApiPath(`/ess/documents/${id}/download`), {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body?.message || `Download failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err: any) {
+      setDocError(err?.message || 'Unable to download document.');
+    } finally {
+      if (url) {
+        const toRevoke = url;
+        setTimeout(() => window.URL.revokeObjectURL(toRevoke), 1000);
+      }
+    }
   };
 
   const postAnn = useMutation({
@@ -204,14 +223,21 @@ export default function EssPortal() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['ess', 'announcements'] }),
   });
 
+  const cleanedRequestedChanges = Object.fromEntries(
+    Object.entries(reqFields)
+      .map(([k, v]) => [k, String(v ?? '').trim()] as const)
+      .filter(([, v]) => v.length > 0),
+  );
+  const hasRequestedChange = Object.keys(cleanedRequestedChanges).length > 0;
+
   const submitReq = useMutation({
     mutationFn: () =>
       api('/ess/profile-requests', {
         method: 'POST',
         body: {
           requestType: reqType,
-          requestedChanges: reqFields,
-          reason: reqReason,
+          requestedChanges: cleanedRequestedChanges,
+          reason: reqReason.trim(),
         },
       }),
     onSuccess: () => {
@@ -341,7 +367,15 @@ export default function EssPortal() {
                     <h3 style={{ margin: '4px 0 8px 0', fontSize: '1.15rem' }}>{a.title}</h3>
                   </div>
                   {isHr && (
-                    <Btn variant="ghost" onClick={() => deleteAnn.mutate(a.id)}>
+                    <Btn
+                      variant="ghost"
+                      disabled={deleteAnn.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Delete announcement "${a.title}"?`)) {
+                          deleteAnn.mutate(a.id);
+                        }
+                      }}
+                    >
                       Delete
                     </Btn>
                   )}
@@ -484,7 +518,7 @@ export default function EssPortal() {
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
               <Btn
                 variant="primary"
-                disabled={submitReq.isPending || !reqReason.trim()}
+                disabled={submitReq.isPending || !reqReason.trim() || !hasRequestedChange}
                 onClick={() => submitReq.mutate()}
               >
                 {submitReq.isPending ? 'Submitting...' : 'Submit Request to HR'}
@@ -494,6 +528,7 @@ export default function EssPortal() {
 
           {/* Requests Ledger */}
           <Card kicker={isHr ? 'Employee Data Change Requests (HR Approval Queue)' : 'My Submitted Requests'}>
+            <ErrorNote error={reviewReq.error} />
             {reqList.length === 0 ? (
               <p className="card-body" style={{ margin: 0 }}>No profile update requests.</p>
             ) : (
@@ -678,10 +713,18 @@ export default function EssPortal() {
               )}
               <input
                 type="file"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
                 className="input"
                 onChange={(e) => {
+                  setDocError(null);
                   const file = e.target.files?.[0];
                   if (!file) return;
+                  if (file.size > 2 * 1024 * 1024) {
+                    setDocError('File must be 2 MB or smaller.');
+                    e.target.value = '';
+                    setDocForm((prev) => ({ ...prev, fileName: '', fileDataBase64: '' }));
+                    return;
+                  }
                   const reader = new FileReader();
                   reader.onload = () => {
                     setDocForm((prev) => ({
@@ -712,7 +755,7 @@ export default function EssPortal() {
                 {uploadDoc.isPending ? 'Uploading...' : 'Upload to 201 Vault'}
               </Btn>
             </div>
-            <ErrorNote error={uploadDoc.error || ackDoc.error || deleteDoc.error} />
+            <ErrorNote error={docError || uploadDoc.error || ackDoc.error || deleteDoc.error} />
           </Card>
 
           <Card kicker="201 File & Policy Ledger">
@@ -757,7 +800,15 @@ export default function EssPortal() {
                             </Btn>
                           )}{' '}
                           {isHr && (
-                            <Btn variant="ghost" disabled={deleteDoc.isPending} onClick={() => deleteDoc.mutate(d.id)}>
+                            <Btn
+                              variant="ghost"
+                              disabled={deleteDoc.isPending}
+                              onClick={() => {
+                                if (window.confirm(`Delete "${d.title}" from the 201 vault?`)) {
+                                  deleteDoc.mutate(d.id);
+                                }
+                              }}
+                            >
                               Delete
                             </Btn>
                           )}

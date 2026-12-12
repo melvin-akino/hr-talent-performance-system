@@ -398,6 +398,7 @@ function EditRow({ department, onSave, onCancel, pending }: {
           {UNIT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
         </select>
       </td>
+      <td style={{ fontSize: 15 }}>{department.parentName ?? '—'}</td>
       <td className="tabular-nums">{department.headcount}</td>
       <td style={{ textAlign: 'right' }}>
         <div className="flex justify-end gap-2">
@@ -612,7 +613,15 @@ function EmploymentTypes() {
                         Edit
                       </Btn>
                       {t.headcount === 0 && (
-                        <Btn variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate(t.id)}>
+                        <Btn
+                          variant="ghost"
+                          disabled={remove.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Delete employment type "${t.name}" (${t.code})?`)) {
+                              remove.mutate(t.id);
+                            }
+                          }}
+                        >
                           Delete
                         </Btn>
                       )}
@@ -730,7 +739,15 @@ function Positions() {
                   <td className="tabular-nums">{r.positionCount}</td>
                   <td style={{ textAlign: 'right' }}>
                     {r.positionCount === 0 && (
-                      <Btn variant="ghost" disabled={deleteRank.isPending} onClick={() => deleteRank.mutate(r.id)}>
+                      <Btn
+                        variant="ghost"
+                        disabled={deleteRank.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Delete job rank "${r.name}" (${r.code})?`)) {
+                            deleteRank.mutate(r.id);
+                          }
+                        }}
+                      >
                         Delete
                       </Btn>
                     )}
@@ -774,7 +791,11 @@ function Positions() {
                 <PositionRow key={p.id} position={p} ranks={ranks.data ?? []}
                              onSave={(title, family, level, rankId) =>
                                update.mutate({ id: p.id, title, jobFamily: family, jobLevel: level, rankId })}
-                             onDelete={() => deletePos.mutate(p.id)}
+                             onDelete={() => {
+                               if (window.confirm(`Delete position "${p.title}"?`)) {
+                                 deletePos.mutate(p.id);
+                               }
+                             }}
                              pending={update.isPending || deletePos.isPending} />
               ))}
             </tbody>

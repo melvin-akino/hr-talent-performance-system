@@ -83,9 +83,29 @@ export interface AppUserSession {
   profile?: any;
 }
 
+function isJwtExpired(token: string): boolean {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3 || !parts[1]) return true;
+    const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const json = atob(base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '='));
+    const payload = JSON.parse(json) as { exp?: number };
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export async function currentUser(): Promise<AppUserSession | null> {
   const saasToken = getSaasToken();
   if (saasToken) {
+    if (isJwtExpired(saasToken)) {
+      clearSaasSession();
+      return null;
+    }
     const user = getSaasUser();
     return {
       access_token: saasToken,

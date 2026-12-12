@@ -279,7 +279,7 @@ ok "instance online and docker initialized"
 # 8. Shipping Application Files
 say "Syncing repository files to server"
 tar --exclude=.git --exclude=node_modules --exclude=dist --exclude=.env \
-    --exclude=*.dump* --exclude=test-results --exclude=*.tar.gz \
+    --exclude=*.dump* --exclude=test-results --exclude=*.tar.gz --exclude=*.tar --exclude=*.bak \
     -czf - . | SSH 'mkdir -p hr-system && tar -xzf - -C hr-system'
 ok "code synced"
 

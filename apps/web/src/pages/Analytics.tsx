@@ -385,7 +385,7 @@ export function PotentialPicker({ summaryId, current, disabled }: {
 }) {
   const qc = useQueryClient();
   const set = useMutation({
-    mutationFn: (potentialRating: number) =>
+    mutationFn: (potentialRating: number | null) =>
       api(`/analytics/review-summaries/${summaryId}/potential`, {
         method: 'POST', body: { potentialRating },
       }),
@@ -395,11 +395,11 @@ export function PotentialPicker({ summaryId, current, disabled }: {
   return (
     <select
       className="input-sm text-xs"
-      value={current ?? 0}
+      value={current ?? ''}
       disabled={disabled || set.isPending}
-      onChange={(e) => set.mutate(Number(e.target.value))}
+      onChange={(e) => set.mutate(e.target.value === '' ? null : Number(e.target.value))}
     >
-      <option value={0}>—</option>
+      <option value="">—</option>
       {[1, 2, 3].map((n) => (
         <option key={n} value={n}>{POT_LABEL[n]}</option>
       ))}

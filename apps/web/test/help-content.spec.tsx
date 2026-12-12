@@ -12,6 +12,8 @@ import {
   articlesFor, articlesForRoute, loadArticles, parseFrontmatter, toArticle,
 } from '../src/help';
 import { APP_ROUTES, AUDIENCES, SECTIONS } from '../src/help/schema';
+import { safeHref } from '../src/lib/safe-url';
+import { WORKFLOW_MAPS } from '../src/pages/HelpCenter';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DIAGRAMS, DIAGRAM_IDS } from '../src/help/diagrams';
 import { HOME_PATH } from '../src/routes';
@@ -412,5 +414,22 @@ describe('strict role-specific scoping', () => {
     expect(ids).not.toContain('hr-payroll-and-tax');
     expect(ids).not.toContain('administering-offboarding-and-ops');
     expect(ids).not.toContain('administering-setup-and-packages');
+  });
+
+  it('keeps every HelpCenter WORKFLOW_MAPS target linked to a real bundled article', () => {
+    const allIds = new Set(articles.map((a) => a.id));
+    for (const [role, map] of Object.entries(WORKFLOW_MAPS)) {
+      for (const node of map.nodes) {
+        expect(allIds.has(node.articleId), `${role} workflow node '${node.articleId}' not found`).toBe(true);
+      }
+    }
+  });
+
+  it('rejects unsafe javascript: and data: URLs via safeHref', () => {
+    expect(safeHref('https://example.com/doc.pdf')).toBe('https://example.com/doc.pdf');
+    expect(safeHref('/ess')).toBe('/ess');
+    expect(safeHref('javascript:alert(1)')).toBeUndefined();
+    expect(safeHref('data:text/html,<script>alert(1)</script>')).toBeUndefined();
+    expect(safeHref('//evil.com')).toBeUndefined();
   });
 });

@@ -15,6 +15,7 @@ import {
 import type { Response } from 'express';
 import { AuthGuard, type AuthenticatedRequest } from '../auth/auth.guard';
 import { EssService } from './ess.service';
+import { sanitizeFilename } from '../common/roles';
 
 @Controller('ess')
 @UseGuards(AuthGuard)
@@ -128,8 +129,21 @@ export class EssController {
   ) {
     const doc = await this.ess.getDocumentContent(req.auth, id);
     const buf = Buffer.from(doc.file_data_base64 || '', 'base64');
-    res.setHeader('Content-Type', doc.mime_type || 'application/octet-stream');
-    res.setHeader('Content-Disposition', `attachment; filename="${doc.file_name}"`);
+    const safeName = sanitizeFilename(doc.file_name, 'document');
+    const allowedDownloadMimes = new Set([
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/plain',
+    ]);
+    const contentType = allowedDownloadMimes.has(doc.mime_type)
+      ? doc.mime_type
+      : 'application/octet-stream';
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
     return res.send(buf);
   }
 

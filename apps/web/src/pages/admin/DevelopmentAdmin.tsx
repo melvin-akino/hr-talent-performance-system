@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
+import { safeHref } from '../../lib/safe-url';
 import { ErrorNote, Field, Spinner, inputClass } from '../../components/ui';
 import { Btn, Card } from '../../components/ds';
 
@@ -202,8 +203,8 @@ function Library() {
             {resources.data?.map((r) => (
               <tr key={r.id}>
                 <td >
-                  {r.url ? (
-                    <a href={r.url} target="_blank" rel="noreferrer noopener"
+                  {safeHref(r.url) ? (
+                    <a href={safeHref(r.url)} target="_blank" rel="noreferrer noopener"
                        className="font-medium text-muted hover:underline">{r.title}</a>
                   ) : <span className="font-medium">{r.title}</span>}
                   {r.provider && (

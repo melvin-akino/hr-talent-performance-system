@@ -27,7 +27,7 @@ COPY apps/web ./apps/web
 RUN pnpm --filter @hr/web build
 
 
-FROM nginx:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
 
 # Re-declared because ARGs do not cross stages, and recorded as labels because
 # this image is now built on one machine and run on another.
@@ -47,4 +47,4 @@ LABEL org.hr-system.api-base="$VITE_API_BASE_URL" \
 
 COPY --from=build /app/apps/web/dist /usr/share/nginx/html
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
+EXPOSE 8080

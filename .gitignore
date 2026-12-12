@@ -46,3 +46,5 @@ docs/handoff/*.xlsx
 # Nothing about one is worth a place in history.
 ops/deploy/hr-images.tar.gz
 *.tar.gz
+*.tar
+*.bak

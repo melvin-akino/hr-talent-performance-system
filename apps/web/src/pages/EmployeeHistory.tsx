@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../auth';
+import { safeHref } from '../lib/safe-url';
 import type { Employee, TimelineEvent, TimelineKind } from '../types';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Card, EmptyState, Icon, PageHead, Section, Tag, paths } from '../components/ds';
@@ -25,23 +26,24 @@ const KIND_ICON: Record<TimelineKind, keyof typeof paths> = {
 
 interface EmployeeDocument {
   id: string;
-  document_type: string;
+  doc_type: string;
   title: string;
   file_url: string;
+  file_name: string;
   file_size_bytes?: number;
   mime_type?: string;
-  verification_status: string;
-  expiry_date?: string;
-  created_at: string;
+  uploaded_at: string;
+  uploadedByName?: string | null;
 }
 
 interface MeritAward {
   id: string;
   award_type: string;
-  title: string;
-  issuing_body?: string;
-  date_awarded: string;
-  citation?: string;
+  award_title: string;
+  issuer?: string;
+  awarded_on: string;
+  description?: string;
+  certificate_url?: string | null;
   created_at: string;
 }
 
@@ -50,23 +52,26 @@ export default function EmployeeHistory() {
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<'timeline' | 'vault' | 'merits'>('timeline');
 
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api<Employee>('/employees/me') });
+  const isHr = (me.data?.roles ?? []).some((r) => r === 'hr_admin' || r === 'hr_partner');
+
   // Vault upload modal state
   const [showDocModal, setShowDocModal] = useState(false);
   const [docForm, setDocForm] = useState({
-    documentType: 'nbi_clearance',
+    docType: 'nbi_clearance',
     title: '',
-    fileUrl: 'https://storage.googleapis.com/hr-vault-sample/sample_document.pdf',
-    expiryDate: '',
+    fileName: '',
+    fileUrl: '',
   });
 
   // Merit award modal state
   const [showMeritModal, setShowMeritModal] = useState(false);
   const [meritForm, setMeritForm] = useState({
     awardType: 'commendation',
-    title: '',
-    issuingBody: 'Executive Committee',
-    dateAwarded: new Date().toISOString().slice(0, 10),
-    citation: '',
+    awardTitle: '',
+    issuer: 'Executive Committee',
+    awardedOn: new Date().toISOString().slice(0, 10),
+    description: '',
   });
 
   const employee = useQuery({
@@ -95,16 +100,21 @@ export default function EmployeeHistory() {
     mutationFn: (data: typeof docForm) =>
       api(`/employees/${employeeId}/documents`, {
         method: 'POST',
-        body: data,
+        body: {
+          docType: data.docType,
+          title: data.title.trim(),
+          fileName: (data.fileName || data.title).trim(),
+          fileUrl: data.fileUrl.trim() || undefined,
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employee-documents', employeeId] });
       setShowDocModal(false);
       setDocForm({
-        documentType: 'nbi_clearance',
+        docType: 'nbi_clearance',
         title: '',
-        fileUrl: 'https://storage.googleapis.com/hr-vault-sample/sample_document.pdf',
-        expiryDate: '',
+        fileName: '',
+        fileUrl: '',
       });
     },
   });
@@ -113,17 +123,23 @@ export default function EmployeeHistory() {
     mutationFn: (data: typeof meritForm) =>
       api(`/employees/${employeeId}/merits`, {
         method: 'POST',
-        body: data,
+        body: {
+          awardType: data.awardType,
+          awardTitle: data.awardTitle.trim(),
+          issuer: data.issuer.trim() || 'Executive Committee',
+          awardedOn: data.awardedOn,
+          description: data.description.trim() || undefined,
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['employee-merits', employeeId] });
       setShowMeritModal(false);
       setMeritForm({
         awardType: 'commendation',
-        title: '',
-        issuingBody: 'Executive Committee',
-        dateAwarded: new Date().toISOString().slice(0, 10),
-        citation: '',
+        awardTitle: '',
+        issuer: 'Executive Committee',
+        awardedOn: new Date().toISOString().slice(0, 10),
+        description: '',
       });
     },
   });
@@ -236,49 +252,52 @@ export default function EmployeeHistory() {
                 Secure employee record archive (NBI, Fit-to-Work Medical, Contracts, Government Form IDs).
               </p>
             </div>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowDocModal(true)}>
-              + Upload 201 Document
-            </button>
+            {isHr && (
+              <button className="btn btn-primary btn-sm" onClick={() => setShowDocModal(true)}>
+                + Upload 201 Document
+              </button>
+            )}
           </div>
 
-          <div style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '8px', overflow: 'hidden' }}>
+          <div style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '8px', overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14.5px', textAlign: 'left' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--color-border)', backgroundColor: 'var(--color-surface-hover)', color: 'var(--color-muted)' }}>
                   <th style={{ padding: '12px 14px' }}>Document Category</th>
-                  <th style={{ padding: '12px 14px' }}>Title / Description</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'center' }}>Verification</th>
-                  <th style={{ padding: '12px 14px' }}>Expiry Date</th>
+                  <th style={{ padding: '12px 14px' }}>Title</th>
+                  <th style={{ padding: '12px 14px' }}>File Name</th>
                   <th style={{ padding: '12px 14px' }}>Uploaded</th>
                   <th style={{ padding: '12px 14px', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {documents.data && documents.data.length > 0 ? (
-                  documents.data.map((doc) => (
-                    <tr key={doc.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                      <td style={{ padding: '12px 14px', fontWeight: 600, textTransform: 'capitalize' }}>
-                        {doc.document_type.replace(/_/g, ' ')}
-                      </td>
-                      <td style={{ padding: '12px 14px' }}>{doc.title}</td>
-                      <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                        <Tag tone={doc.verification_status === 'verified' ? 'accent' : 'neutral'}>
-                          {doc.verification_status.toUpperCase()}
-                        </Tag>
-                      </td>
-                      <td style={{ padding: '12px 14px', color: 'var(--color-muted)' }}>{doc.expiry_date || 'No Expiry'}</td>
-                      <td style={{ padding: '12px 14px', color: 'var(--color-muted)' }}>{doc.created_at?.slice(0, 10)}</td>
-                      <td style={{ padding: '12px 14px', textAlign: 'right' }}>
-                        <a href={doc.file_url} target="_blank" rel="noreferrer" className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }}>
-                          View ↗
-                        </a>
-                      </td>
-                    </tr>
-                  ))
+                  documents.data.map((doc) => {
+                    const safeUrl = safeHref(doc.file_url);
+                    return (
+                      <tr key={doc.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
+                        <td style={{ padding: '12px 14px', fontWeight: 600, textTransform: 'capitalize' }}>
+                          {(doc.doc_type || 'other').replace(/_/g, ' ')}
+                        </td>
+                        <td style={{ padding: '12px 14px' }}>{doc.title}</td>
+                        <td style={{ padding: '12px 14px', color: 'var(--color-muted)' }}>{doc.file_name}</td>
+                        <td style={{ padding: '12px 14px', color: 'var(--color-muted)' }}>{doc.uploaded_at?.slice(0, 10)}</td>
+                        <td style={{ padding: '12px 14px', textAlign: 'right' }}>
+                          {safeUrl ? (
+                            <a href={safeUrl} target="_blank" rel="noreferrer noopener" className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }}>
+                              View ↗
+                            </a>
+                          ) : (
+                            <Tag tone="neutral">Archived</Tag>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 ) : (
                   <tr>
-                    <td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: 'var(--color-muted)' }}>
-                      No 201 records uploaded yet. Click '+ Upload 201 Document' to archive credentials.
+                    <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: 'var(--color-muted)' }}>
+                      No 201 records uploaded yet.
                     </td>
                   </tr>
                 )}
@@ -291,13 +310,14 @@ export default function EmployeeHistory() {
             <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
               <div style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '440px' }}>
                 <h3 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px 0' }}>Attach 201 Personnel Document</h3>
+                {uploadDocMutation.error && <div style={{ marginBottom: '12px' }}><ErrorNote error={uploadDocMutation.error} /></div>}
                 <div style={{ marginBottom: '12px' }}>
                   <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Document Category</label>
                   <select
                     className="input"
                     style={{ width: '100%' }}
-                    value={docForm.documentType}
-                    onChange={(e) => setDocForm({ ...docForm, documentType: e.target.value })}
+                    value={docForm.docType}
+                    onChange={(e) => setDocForm({ ...docForm, docType: e.target.value })}
                   >
                     <option value="nbi_clearance">NBI Clearance</option>
                     <option value="medical_fit_to_work">Pre-Employment Medical / Fit-to-Work</option>
@@ -320,21 +340,33 @@ export default function EmployeeHistory() {
                     onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
                   />
                 </div>
-                <div style={{ marginBottom: '16px' }}>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Expiry Date (Optional)</label>
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>File Name</label>
                   <input
-                    type="date"
+                    type="text"
                     className="input"
                     style={{ width: '100%' }}
-                    value={docForm.expiryDate}
-                    onChange={(e) => setDocForm({ ...docForm, expiryDate: e.target.value })}
+                    placeholder="e.g. nbi-clearance-2026.pdf"
+                    value={docForm.fileName}
+                    onChange={(e) => setDocForm({ ...docForm, fileName: e.target.value })}
+                  />
+                </div>
+                <div style={{ marginBottom: '16px' }}>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>External Document URL (Optional https:// link)</label>
+                  <input
+                    type="url"
+                    className="input"
+                    style={{ width: '100%' }}
+                    placeholder="https://..."
+                    value={docForm.fileUrl}
+                    onChange={(e) => setDocForm({ ...docForm, fileUrl: e.target.value })}
                   />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                   <button className="btn btn-ghost" onClick={() => setShowDocModal(false)}>Cancel</button>
                   <button
                     className="btn btn-primary"
-                    disabled={!docForm.title || uploadDocMutation.isPending}
+                    disabled={!docForm.title.trim() || !docForm.fileName.trim() || uploadDocMutation.isPending}
                     onClick={() => uploadDocMutation.mutate(docForm)}
                   >
                     {uploadDocMutation.isPending ? 'Archiving...' : 'Save into 201 Vault'}
@@ -356,24 +388,26 @@ export default function EmployeeHistory() {
                 Formal recognitions, service excellence citations, and technical seminar certifications.
               </p>
             </div>
-            <button className="btn btn-primary btn-sm" onClick={() => setShowMeritModal(true)}>
-              + Record Merit / Award
-            </button>
+            {isHr && (
+              <button className="btn btn-primary btn-sm" onClick={() => setShowMeritModal(true)}>
+                + Record Merit / Award
+              </button>
+            )}
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
             {merits.data && merits.data.length > 0 ? (
               merits.data.map((m) => (
-                <Card key={m.id} kicker={m.award_type.toUpperCase().replace(/_/g, ' ')} title={m.title}>
+                <Card key={m.id} kicker={(m.award_type || 'merit').toUpperCase().replace(/_/g, ' ')} title={m.award_title}>
                   <div style={{ fontSize: '14.5px', color: 'var(--color-fg)', marginTop: '6px' }}>
-                    Issuing Authority: <strong>{m.issuing_body || 'Company Executive Committee'}</strong>
+                    Issuing Authority: <strong>{m.issuer || 'Company Executive Committee'}</strong>
                   </div>
                   <div style={{ fontSize: '15px', color: 'var(--color-muted)', marginTop: '4px' }}>
-                    Award Date: {m.date_awarded}
+                    Award Date: {String(m.awarded_on || '').slice(0, 10)}
                   </div>
-                  {m.citation && (
+                  {m.description && (
                     <div style={{ marginTop: '10px', fontSize: '15px', fontStyle: 'italic', color: 'var(--color-muted)', borderLeft: '2px solid var(--color-accent)', paddingLeft: '8px' }}>
-                      "{m.citation}"
+                      "{m.description}"
                     </div>
                   )}
                 </Card>
@@ -390,6 +424,7 @@ export default function EmployeeHistory() {
             <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100 }}>
               <div style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '440px' }}>
                 <h3 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px 0' }}>Record Commendation or Award</h3>
+                {addMeritMutation.error && <div style={{ marginBottom: '12px' }}><ErrorNote error={addMeritMutation.error} /></div>}
                 <div style={{ marginBottom: '12px' }}>
                   <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Award / Merit Type</label>
                   <select
@@ -412,8 +447,19 @@ export default function EmployeeHistory() {
                     className="input"
                     style={{ width: '100%' }}
                     placeholder="e.g. Q3 Top Performer Citation"
-                    value={meritForm.title}
-                    onChange={(e) => setMeritForm({ ...meritForm, title: e.target.value })}
+                    value={meritForm.awardTitle}
+                    onChange={(e) => setMeritForm({ ...meritForm, awardTitle: e.target.value })}
+                  />
+                </div>
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Issuing Body / Authority</label>
+                  <input
+                    type="text"
+                    className="input"
+                    style={{ width: '100%' }}
+                    placeholder="e.g. Executive Committee"
+                    value={meritForm.issuer}
+                    onChange={(e) => setMeritForm({ ...meritForm, issuer: e.target.value })}
                   />
                 </div>
                 <div style={{ marginBottom: '12px' }}>
@@ -422,8 +468,8 @@ export default function EmployeeHistory() {
                     type="date"
                     className="input"
                     style={{ width: '100%' }}
-                    value={meritForm.dateAwarded}
-                    onChange={(e) => setMeritForm({ ...meritForm, dateAwarded: e.target.value })}
+                    value={meritForm.awardedOn}
+                    onChange={(e) => setMeritForm({ ...meritForm, awardedOn: e.target.value })}
                   />
                 </div>
                 <div style={{ marginBottom: '16px' }}>
@@ -433,15 +479,15 @@ export default function EmployeeHistory() {
                     className="input"
                     style={{ width: '100%' }}
                     placeholder="e.g. Demonstrated exceptional dedication during peak operations..."
-                    value={meritForm.citation}
-                    onChange={(e) => setMeritForm({ ...meritForm, citation: e.target.value })}
+                    value={meritForm.description}
+                    onChange={(e) => setMeritForm({ ...meritForm, description: e.target.value })}
                   />
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
                   <button className="btn btn-ghost" onClick={() => setShowMeritModal(false)}>Cancel</button>
                   <button
                     className="btn btn-primary"
-                    disabled={!meritForm.title || addMeritMutation.isPending}
+                    disabled={!meritForm.awardTitle.trim() || !meritForm.issuer.trim() || addMeritMutation.isPending}
                     onClick={() => addMeritMutation.mutate(meritForm)}
                   >
                     {addMeritMutation.isPending ? 'Recording...' : 'Record Award'}

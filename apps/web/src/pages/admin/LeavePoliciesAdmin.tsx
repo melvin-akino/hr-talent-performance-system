@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
 import { Card, Tag } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
 
 interface LeaveType {
   id: string;
@@ -131,6 +132,8 @@ export default function LeavePoliciesAdmin() {
         </div>
       )}
 
+      <ErrorNote error={seedMutation.error || createMutation.error || updateLeaveMutation.error || deleteLeaveMutation.error} />
+
       <Card title="Active Leave Types & Entitlements">
         <div style={{ overflowX: 'auto' }}>
           <table className="table" style={{ width: '100%', fontSize: '14.5px' }}>
@@ -182,6 +185,7 @@ export default function LeavePoliciesAdmin() {
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button
                       className="btn btn-ghost btn-sm"
+                      disabled={updateLeaveMutation.isPending || deleteLeaveMutation.isPending}
                       onClick={() => updateLeaveMutation.mutate({ id: t.id, data: { isActive: !t.is_active } })}
                     >
                       {t.is_active ? 'Deactivate' : 'Activate'}
@@ -189,7 +193,12 @@ export default function LeavePoliciesAdmin() {
                     {!t.is_statutory && (
                       <button
                         className="btn btn-ghost btn-sm"
-                        onClick={() => deleteLeaveMutation.mutate(t.id)}
+                        disabled={updateLeaveMutation.isPending || deleteLeaveMutation.isPending}
+                        onClick={() => {
+                          if (window.confirm(`Delete leave policy "${t.name}" (${t.code})?`)) {
+                            deleteLeaveMutation.mutate(t.id);
+                          }
+                        }}
                       >
                         Delete
                       </button>

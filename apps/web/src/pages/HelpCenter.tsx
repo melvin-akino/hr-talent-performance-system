@@ -68,13 +68,13 @@ interface WorkflowNode {
   articleId: string;
 }
 
-const WORKFLOW_MAPS: Record<'employee' | 'manager' | 'hr', { heading: string; nodes: WorkflowNode[] }> = {
+export const WORKFLOW_MAPS: Record<'employee' | 'manager' | 'hr', { heading: string; nodes: WorkflowNode[] }> = {
   employee: {
     heading: 'Your Employee Journey',
     nodes: [
       { step: '01', title: 'Punch & Leave', sub: 'Web/Kiosk DTR & leave filing', articleId: 'hr-attendance-and-leaves' },
-      { step: '02', title: 'Goals & Check-Ins', sub: 'Set targets & log progress', articleId: 'goals-writing' },
-      { step: '03', title: 'Reviews & Growth', sub: 'Self-review, 360° & dev plan', articleId: 'reviews-for-employees' },
+      { step: '02', title: 'Goals & Check-Ins', sub: 'Set targets & log progress', articleId: 'writing-goals' },
+      { step: '03', title: 'Reviews & Growth', sub: 'Self-review, 360° & dev plan', articleId: 'your-review' },
       { step: '04', title: 'Payslips & 201', sub: 'Payslips, BIR 2316 & COE', articleId: 'basics-my-payslips' },
     ],
   },
@@ -91,7 +91,7 @@ const WORKFLOW_MAPS: Record<'employee' | 'manager' | 'hr', { heading: string; no
     heading: 'HR Admin & Payroll Workflow',
     nodes: [
       { step: '01', title: 'Setup & Roles', sub: 'Branches, packages & access', articleId: 'administering-setup-and-packages' },
-      { step: '02', title: 'People & Cycles', sub: 'Org roster & review cycles', articleId: 'administering-people' },
+      { step: '02', title: 'People & Cycles', sub: 'Org roster & review cycles', articleId: 'managing-people' },
       { step: '03', title: 'Payroll & BIR', sub: 'Quindena, 13th month & 1604-C', articleId: 'hr-payroll-and-tax' },
       { step: '04', title: '201 & Offboarding', sub: 'Vault, clearance & final pay', articleId: 'administering-offboarding-and-ops' },
     ],

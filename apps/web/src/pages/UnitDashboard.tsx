@@ -106,7 +106,11 @@ export default function UnitDashboard() {
               <tbody>
                 {d.waitingOnYou.map((w) => (
                   <tr key={w.id}>
-                    <td>{w.subjectName}</td>
+                    <td>
+                      <Link to={`/reviews/${w.id}`} className="link" style={{ fontWeight: 600 }}>
+                        {w.subjectName}
+                      </Link>
+                    </td>
                     <td>{ROLE_LABEL[w.asRole] ?? w.asRole}</td>
                     <td>{w.state.replace(/_/g, ' ')}</td>
                     <td>{w.closesOn}</td>

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { DbService, RequestContext } from '../db/db.service';
 
 export const setPotential = z.object({
-  potentialRating: z.number().int().min(1).max(3),
+  potentialRating: z.number().int().min(1).max(3).nullable(),
   potentialNotes: z.string().trim().max(2000).optional(),
 });
 

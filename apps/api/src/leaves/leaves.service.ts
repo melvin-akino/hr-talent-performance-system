@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { DbService, RequestContext } from '../db/db.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { getCallerRoles, HR_ADMIN_ROLES, isManagerOrHrOf, requireRoles } from '../common/roles';
 
 export interface CreateLeaveTypeDto {
   code: string;
@@ -54,6 +55,7 @@ export class LeavesService {
    */
   async seedStatutoryLeaveTypes(ctx: RequestContext) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const statutoryDefaults = [
         { code: 'SIL', name: 'Service Incentive Leave (Art. 95)', desc: 'Statutory 5 days paid leave commutable to cash', paid: true, stat: true, days: 5, cash: true, gender: 'all' },
         { code: 'SOLO_PARENT', name: 'Solo Parent Leave (RA 8972/11861)', desc: '7 days paid parental leave', paid: true, stat: true, days: 7, cash: false, gender: 'all' },
@@ -88,7 +90,14 @@ export class LeavesService {
    * Create Custom Leave Type
    */
   async createLeaveType(ctx: RequestContext, dto: CreateLeaveTypeDto) {
+    if (!dto.code?.trim() || !dto.name?.trim()) {
+      throw new BadRequestException('Leave type code and name are required');
+    }
+    if (dto.defaultDaysPerYear !== undefined && (!Number.isFinite(Number(dto.defaultDaysPerYear)) || Number(dto.defaultDaysPerYear) < 0)) {
+      throw new BadRequestException('defaultDaysPerYear must be non-negative');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO leave_type (
            org_id, code, name, description, is_paid, is_statutory,
@@ -117,7 +126,11 @@ export class LeavesService {
    * Allocate Leaves to Employee
    */
   async allocateLeaves(ctx: RequestContext, dto: AllocateLeavesDto) {
+    if (!Number.isFinite(Number(dto.allocatedDays)) || Number(dto.allocatedDays) < 0) {
+      throw new BadRequestException('allocatedDays must be a non-negative number');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO leave_allocation (
            org_id, employee_id, leave_type_id, year, allocated_days
@@ -137,6 +150,12 @@ export class LeavesService {
    */
   async getLeaveBalances(ctx: RequestContext, employeeId: string, year: number) {
     return this.db.withContext(ctx, async (client) => {
+      if (employeeId !== ctx.employeeId) {
+        const scope = await isManagerOrHrOf(client, ctx, employeeId);
+        if (!scope.isHr && !scope.isDirectManager) {
+          throw new ForbiddenException('Not permitted to view leave balances for this employee');
+        }
+      }
       const res = await client.query(
         `SELECT a.*,
                 t.code AS "leaveCode",
@@ -165,6 +184,9 @@ export class LeavesService {
       const targetEmployeeId = dto.employeeId || ctx.employeeId;
       if (!targetEmployeeId) {
         throw new BadRequestException('Employee ID is required to apply for leave');
+      }
+      if (targetEmployeeId !== ctx.employeeId) {
+        await requireRoles(client, ctx, HR_ADMIN_ROLES, 'Only HR can file leave on behalf of another employee');
       }
 
       if (!dto.startDate || !dto.endDate) {
@@ -252,8 +274,9 @@ export class LeavesService {
    */
   async approveLeave(ctx: RequestContext, requestId: string) {
     return this.db.withContext(ctx, async (client) => {
+      // Lock the request row first to prevent TOCTOU double-deduction races
       const reqRes = await client.query(
-        `SELECT * FROM leave_request WHERE id = $1 AND org_id = app.current_org_id()`,
+        `SELECT * FROM leave_request WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
         [requestId],
       );
       if (!reqRes.rows[0]) {
@@ -261,11 +284,18 @@ export class LeavesService {
       }
 
       const leaveReq = reqRes.rows[0];
-      if (leaveReq.status === 'approved') {
-        return leaveReq;
+      const scope = await isManagerOrHrOf(client, ctx, leaveReq.employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can approve leave requests');
+      }
+      if (!scope.isHr && leaveReq.employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve your own leave request');
+      }
+      if (leaveReq.status !== 'pending') {
+        throw new BadRequestException(`Cannot approve leave request in status '${leaveReq.status}'`);
       }
 
-      // Concurrency lock
+      // Concurrency lock per employee
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
         `leave_request:${leaveReq.employee_id}`,
       ]);
@@ -302,26 +332,39 @@ export class LeavesService {
 
       const year = new Date(leaveReq.start_date).getFullYear();
 
-      // Update request status
+      // Atomic balance deduction via SECURITY DEFINER function if allocation exists
+      const allocExistsRes = await client.query(
+        `SELECT id FROM leave_allocation
+          WHERE org_id = app.current_org_id()
+            AND employee_id = $1
+            AND leave_type_id = $2
+            AND year = $3`,
+        [leaveReq.employee_id, leaveReq.leave_type_id, year],
+      );
+      if (allocExistsRes.rows[0]) {
+        const deductRes = await client.query<{ ok: boolean }>(
+          `SELECT app.deduct_leave_balance(app.current_org_id(), $1, $2, $3, $4) AS ok`,
+          [leaveReq.employee_id, leaveReq.leave_type_id, year, leaveReq.total_days],
+        );
+        if (!deductRes.rows[0]?.ok) {
+          throw new BadRequestException('Insufficient remaining leave balance to approve this request.');
+        }
+      }
+
+      // Update request status atomically (only from pending)
       const updatedReq = await client.query(
         `UPDATE leave_request
             SET status = 'approved',
                 approved_by = $1,
                 approved_at = now(),
                 updated_at = now()
-          WHERE id = $2 AND org_id = app.current_org_id()
+          WHERE id = $2 AND org_id = app.current_org_id() AND status = 'pending'
           RETURNING *`,
         [ctx.employeeId, requestId],
       );
-
-      // Deduct from leave allocation if exists
-      await client.query(
-        `UPDATE leave_allocation
-            SET used_days = used_days + $1,
-                updated_at = now()
-          WHERE employee_id = $2 AND leave_type_id = $3 AND year = $4`,
-        [leaveReq.total_days, leaveReq.employee_id, leaveReq.leave_type_id, year],
-      );
+      if (updatedReq.rowCount === 0) {
+        throw new BadRequestException('Leave request is no longer pending');
+      }
 
       await NotificationsService.tryEnqueue(client, leaveReq.employee_id, 'leave_approved', {
         requestId,
@@ -339,13 +382,30 @@ export class LeavesService {
    */
   async rejectLeave(ctx: RequestContext, requestId: string, reason: string) {
     return this.db.withContext(ctx, async (client) => {
+      const existing = await client.query<{ employee_id: string; status: string }>(
+        `SELECT employee_id, status FROM leave_request WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
+        [requestId],
+      );
+      if (!existing.rows[0]) {
+        throw new NotFoundException(`Leave request ${requestId} not found`);
+      }
+      const scope = await isManagerOrHrOf(client, ctx, existing.rows[0].employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can reject leave requests');
+      }
+      if (!scope.isHr && existing.rows[0].employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot reject your own leave request');
+      }
+      if (existing.rows[0].status !== 'pending') {
+        throw new BadRequestException(`Cannot reject leave request in status '${existing.rows[0].status}'`);
+      }
       const res = await client.query(
         `UPDATE leave_request
             SET status = 'rejected',
                 approved_by = $1,
                 rejection_reason = $2,
                 updated_at = now()
-          WHERE id = $3 AND org_id = app.current_org_id()
+          WHERE id = $3 AND org_id = app.current_org_id() AND status = 'pending'
           RETURNING *`,
         [ctx.employeeId, reason || 'Rejected by approver', requestId],
       );
@@ -383,14 +443,9 @@ export class LeavesService {
       // Check ownership or admin rights
       const isOwner = leaveReq.employee_id === ctx.employeeId;
       if (!isOwner) {
-        const empRole = await client.query(
-          `SELECT role FROM employee WHERE id = $1 AND org_id = app.current_org_id()`,
-          [ctx.employeeId],
-        );
-        const role = empRole.rows[0]?.role;
-        const isAdmin = role === 'admin' || role === 'hr';
-        if (!isAdmin) {
-          throw new BadRequestException('You do not have permission to cancel this leave application');
+        const roles = await getCallerRoles(client, ctx);
+        if (!roles.some((r) => HR_ADMIN_ROLES.includes(r))) {
+          throw new ForbiddenException('You do not have permission to cancel this leave application');
         }
       }
 

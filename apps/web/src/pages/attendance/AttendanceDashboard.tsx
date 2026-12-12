@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
 import type { Employee } from '../../types';
 import { Card, Tag } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
 
 interface AttendanceRecord {
   id: string;
@@ -72,11 +73,13 @@ interface DisciplinaryMemo {
   id: string;
   memo_number: string;
   employee_id: string;
-  first_name: string;
-  last_name: string;
+  employeeName?: string;
+  first_name?: string;
+  last_name?: string;
   memo_type: string;
-  subject: string;
-  body: string;
+  infraction_details?: string;
+  subject?: string;
+  body?: string;
   status: string;
   created_at: string;
 }
@@ -84,25 +87,31 @@ interface DisciplinaryMemo {
 interface BusinessTrip {
   id: string;
   employee_id: string;
-  first_name: string;
-  last_name: string;
+  employeeName?: string;
+  first_name?: string;
+  last_name?: string;
   destination: string;
   purpose: string;
   start_date: string;
   end_date: string;
+  per_diem_amount?: string | number;
   per_diem_daily?: string;
   status: string;
 }
 
 interface MealVoucher {
   id: string;
-  voucher_number: string;
+  voucher_number?: string;
+  voucher_code?: string;
   employee_id: string;
-  first_name: string;
-  last_name: string;
+  employeeName?: string;
+  first_name?: string;
+  last_name?: string;
   meal_type: string;
-  valid_date: string;
-  is_redeemed: boolean;
+  issued_date?: string;
+  valid_date?: string;
+  status?: string;
+  is_redeemed?: boolean;
   redeemed_at?: string;
 }
 
@@ -146,6 +155,7 @@ export default function AttendanceDashboard() {
   // Meal Voucher Modal state
   const [showVoucherModal, setShowVoucherModal] = useState(false);
   const [voucherForm, setVoucherForm] = useState({
+    employeeId: '',
     mealType: 'duty_meal',
     validDate: new Date().toISOString().slice(0, 10),
     count: 1,
@@ -156,8 +166,9 @@ export default function AttendanceDashboard() {
   const [holidayForm, setHolidayForm] = useState({
     name: '',
     holidayDate: new Date().toISOString().slice(0, 10),
-    holidayType: 'regular_holiday',
+    holidayType: 'regular',
   });
+  const [kioskLinkNotice, setKioskLinkNotice] = useState<string | null>(null);
 
   // Manual DTR Modal state
   const [showManualDtrModal, setShowManualDtrModal] = useState(false);
@@ -268,11 +279,11 @@ export default function AttendanceDashboard() {
     enabled: attendanceEnabled && activeTab === 'meal-vouchers',
   });
 
-  // 9. Fetch Employees (for Manual DTR, Batch Roster & Shift Swap)
+  // 9. Fetch Employees (for Manual DTR, Batch Roster, Shift Swap & Meal Vouchers)
   const employeesQuery = useQuery({
     queryKey: ['attendance-employees'],
     queryFn: () => api<{ id: string; employeeNo: string; firstName: string; lastName: string }[]>('/employees?limit=200'),
-    enabled: attendanceEnabled && (showManualDtrModal || showRosterModal || showSwapModal),
+    enabled: attendanceEnabled && (showManualDtrModal || showRosterModal || showSwapModal || showVoucherModal),
   });
 
   // 10. Fetch Shift Roster
@@ -312,7 +323,7 @@ export default function AttendanceDashboard() {
     mutationFn: (data: typeof rosterForm) =>
       api('/attendance/roster/batch', {
         method: 'POST',
-        body: { ...data, restDays: [0, 6] },
+        body: { ...data, restDaysOfWeek: [0, 6] },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['attendance-roster'] });
@@ -376,6 +387,26 @@ export default function AttendanceDashboard() {
     },
   });
 
+  const kioskLinkMutation = useMutation({
+    mutationFn: async (mode: 'open' | 'copy') => {
+      setKioskLinkNotice(null);
+      const res = await api<{ token: string }>('/attendance/kiosk/token', {
+        method: 'POST',
+        body: {},
+      });
+      const url = `${window.location.origin}/kiosk#kioskToken=${encodeURIComponent(res.token)}`;
+      if (mode === 'open') {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setKioskLinkNotice('Paired kiosk terminal link copied to clipboard.');
+      } else {
+        setKioskLinkNotice(`Paired kiosk link ready: ${url}`);
+      }
+      return res;
+    },
+  });
+
   // Issue Disciplinary Memo Mutation
   const issueMemoMutation = useMutation({
     mutationFn: (data: { employeeId: string; subject: string; body: string; totalInfractions?: number }) => {
@@ -385,7 +416,7 @@ export default function AttendanceDashboard() {
         method: 'POST',
         body: {
           employeeId: data.employeeId,
-          memoType: 'notice_to_explain',
+          memoType: 'tardiness_nte',
           incidentPeriodStart: currentMonthStart,
           incidentPeriodEnd: todayStr,
           totalInfractions: data.totalInfractions ?? 1,
@@ -407,7 +438,13 @@ export default function AttendanceDashboard() {
     mutationFn: (data: typeof tripForm) =>
       api('/attendance/business-trips', {
         method: 'POST',
-        body: data,
+        body: {
+          destination: data.destination,
+          purpose: data.purpose,
+          startDate: data.startDate,
+          endDate: data.endDate,
+          perDiemAmount: Number(data.perDiemDaily) || 0,
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['business-trips'] });
@@ -457,7 +494,7 @@ export default function AttendanceDashboard() {
       setHolidayForm({
         name: '',
         holidayDate: new Date().toISOString().slice(0, 10),
-        holidayType: 'regular_holiday',
+        holidayType: 'regular',
       });
     },
   });
@@ -468,8 +505,9 @@ export default function AttendanceDashboard() {
       api('/attendance/meal-vouchers', {
         method: 'POST',
         body: {
-          employeeId: me.data?.id,
+          employeeId: data.employeeId || me.data?.id,
           mealType: data.mealType,
+          validDate: data.validDate,
         },
       }),
     onSuccess: () => {
@@ -556,22 +594,30 @@ export default function AttendanceDashboard() {
 
         {/* Action Buttons */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <a
-            href="/kiosk"
-            target="_blank"
-            rel="noreferrer"
+          <button
+            type="button"
             className="btn btn-secondary"
+            disabled={kioskLinkMutation.isPending}
+            onClick={() => kioskLinkMutation.mutate('open')}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
               gap: '8px',
-              textDecoration: 'none',
               padding: '8px 16px',
               fontWeight: 600,
             }}
           >
-            <span>📱</span> Open Biometric Kiosk Station ↗
-          </a>
+            <span>📱</span> {kioskLinkMutation.isPending ? 'Provisioning...' : 'Launch Paired Kiosk ↗'}
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={kioskLinkMutation.isPending}
+            onClick={() => kioskLinkMutation.mutate('copy')}
+          >
+            Copy Kiosk Link
+          </button>
 
           <button
             className={`btn ${isClockedIn ? 'btn-secondary' : 'btn-primary'}`}
@@ -587,6 +633,33 @@ export default function AttendanceDashboard() {
           </button>
         </div>
       </div>
+
+      <ErrorNote
+        error={
+          clockMutation.error ||
+          manualDtrMutation.error ||
+          batchRosterMutation.error ||
+          requestAdjustmentMutation.error ||
+          approveAdjustmentMutation.error ||
+          enrollMutation.error ||
+          issueMemoMutation.error ||
+          tripMutation.error ||
+          approveTripMutation.error ||
+          approveDtrMutation.error ||
+          approveSwapMutation.error ||
+          requestSwapMutation.error ||
+          createHolidayMutation.error ||
+          voucherMutation.error ||
+          redeemVoucherMutation.error ||
+          kioskLinkMutation.error
+        }
+      />
+
+      {kioskLinkNotice && (
+        <div className="hr-note" style={{ marginBottom: '16px', borderColor: 'var(--color-accent)' }}>
+          {kioskLinkNotice}
+        </div>
+      )}
 
       {/* Quick Summary Cards */}
       <div style={{
@@ -1046,18 +1119,29 @@ export default function AttendanceDashboard() {
             <div>
               <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>Employee Kiosk Terminal Enrollment</h2>
               <p style={{ fontSize: '14.5px', color: 'var(--color-muted)', margin: '4px 0 0 0' }}>
-                HR managers enroll 4-6 digit passcodes for biometric / tablet punch kiosks. Default PIN for seeded accounts: <strong>1234</strong>.
+                HR managers enroll 4-8 digit passcodes for paired biometric / tablet punch kiosks.
               </p>
             </div>
-            <a
-              href="/kiosk"
-              target="_blank"
-              rel="noreferrer"
-              className="btn btn-secondary"
-              style={{ textDecoration: 'none', fontSize: '14.5px' }}
-            >
-              Test Kiosk Interface ↗
-            </a>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={kioskLinkMutation.isPending}
+                onClick={() => kioskLinkMutation.mutate('copy')}
+                style={{ fontSize: '14.5px' }}
+              >
+                Copy Kiosk Pairing Link
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={kioskLinkMutation.isPending}
+                onClick={() => kioskLinkMutation.mutate('open')}
+                style={{ fontSize: '14.5px' }}
+              >
+                Launch Paired Kiosk ↗
+              </button>
+            </div>
           </div>
 
           <div style={{
@@ -1438,10 +1522,10 @@ export default function AttendanceDashboard() {
                     <Tag tone="accent">{memo.memo_type.toUpperCase().replace(/_/g, ' ')}</Tag>
                   </div>
                   <div style={{ fontWeight: 600, fontSize: '14.5px', marginTop: '4px' }}>
-                    {memo.subject}
+                    {memo.infraction_details || memo.subject}
                   </div>
                   <div style={{ fontSize: '15px', color: 'var(--color-muted)', marginTop: '4px' }}>
-                    To: {memo.first_name} {memo.last_name} • Date: {memo.created_at?.slice(0, 10)}
+                    To: {memo.employeeName || `${memo.first_name ?? ''} ${memo.last_name ?? ''}`} • Date: {memo.created_at?.slice(0, 10)}
                   </div>
                 </div>
               ))
@@ -1558,11 +1642,11 @@ export default function AttendanceDashboard() {
               {tripsQuery.data && tripsQuery.data.length > 0 ? (
                 tripsQuery.data.map((trip) => (
                   <tr key={trip.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>{trip.first_name} {trip.last_name}</td>
+                    <td style={{ padding: '10px 12px', fontWeight: 600 }}>{trip.employeeName || `${trip.first_name ?? ''} ${trip.last_name ?? ''}`}</td>
                     <td style={{ padding: '10px 12px' }}>{trip.destination}</td>
                     <td style={{ padding: '10px 12px', color: 'var(--color-muted)' }}>{trip.purpose}</td>
                     <td style={{ padding: '10px 12px' }}>{trip.start_date} to {trip.end_date}</td>
-                    <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 600 }}>₱{trip.per_diem_daily || '0.00'}</td>
+                    <td style={{ padding: '10px 12px', textAlign: 'right', fontWeight: 600 }}>₱{trip.per_diem_amount ?? trip.per_diem_daily ?? '0.00'}</td>
                     <td style={{ padding: '10px 12px', textAlign: 'center' }}>
                       <Tag tone={trip.status === 'approved' ? 'accent' : 'neutral'}>
                         {trip.status.toUpperCase()}
@@ -1721,7 +1805,7 @@ export default function AttendanceDashboard() {
                       <td style={{ padding: '10px 12px' }}>
                         <span style={{ textTransform: 'capitalize' }}>{(vc.meal_type || 'duty_meal').replace(/_/g, ' ')}</span>
                       </td>
-                      <td style={{ padding: '10px 12px' }}>{vc.valid_date || (vc.created_at ? String(vc.created_at).slice(0, 10) : '—')}</td>
+                      <td style={{ padding: '10px 12px' }}>{vc.issued_date || vc.valid_date || (vc.created_at ? String(vc.created_at).slice(0, 10) : '—')}</td>
                       <td style={{ padding: '10px 12px', textAlign: 'center' }}>
                         <Tag tone={redeemed ? 'neutral' : 'accent'}>
                           {redeemed ? 'REDEEMED' : 'ACTIVE'}
@@ -1773,6 +1857,27 @@ export default function AttendanceDashboard() {
               }}>
                 <h3 style={{ fontSize: '18px', fontWeight: 600, margin: '0 0 16px 0' }}>Issue Duty Meal Voucher</h3>
                 <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Employee:</label>
+                  <select
+                    value={voucherForm.employeeId || me.data?.id || ''}
+                    onChange={(e) => setVoucherForm({ ...voucherForm, employeeId: e.target.value })}
+                    style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }}
+                  >
+                    {me.data?.id && (
+                      <option value={me.data.id}>
+                        {me.data.lastName}, {me.data.firstName} (Me)
+                      </option>
+                    )}
+                    {(employeesQuery.data ?? [])
+                      .filter((emp) => emp.id !== me.data?.id)
+                      .map((emp) => (
+                        <option key={emp.id} value={emp.id}>
+                          {emp.lastName}, {emp.firstName} ({emp.employeeNo})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+                <div style={{ marginBottom: '12px' }}>
                   <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Meal Type:</label>
                   <select
                     value={voucherForm.mealType}
@@ -1781,7 +1886,7 @@ export default function AttendanceDashboard() {
                   >
                     <option value="duty_meal">Standard Duty Meal (Shift)</option>
                     <option value="overtime_meal">Overtime Meal (OT &gt; 2 hrs)</option>
-                    <option value="graveyard_snack">Graveyard Shift Midnight Snack</option>
+                    <option value="banquet_meal">Banquet / Event Staff Meal</option>
                   </select>
                 </div>
                 <div style={{ marginBottom: '16px' }}>
@@ -1880,7 +1985,7 @@ export default function AttendanceDashboard() {
                     onChange={(e) => setHolidayForm({ ...holidayForm, holidayType: e.target.value })}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid var(--color-border)', backgroundColor: 'var(--color-bg)', color: 'var(--color-fg)' }}
                   >
-                    <option value="regular_holiday">Regular Holiday (200%)</option>
+                    <option value="regular">Regular Holiday (200%)</option>
                     <option value="special_non_working">Special Non-Working (130%)</option>
                     <option value="special_working">Special Working</option>
                   </select>

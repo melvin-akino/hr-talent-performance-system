@@ -123,7 +123,11 @@ export default function RolesAdmin() {
                     <Btn
                       variant="ghost"
                       disabled={revoke.isPending}
-                      onClick={() => revoke.mutate(a.id)}
+                      onClick={() => {
+                        if (window.confirm(`Revoke ${a.roleName} (${a.roleCode}) from ${a.employeeName}?`)) {
+                          revoke.mutate(a.id);
+                        }
+                      }}
                     >
                       Revoke
                     </Btn>

@@ -5,6 +5,9 @@ import { z } from 'zod';
  * or malformed variable fails immediately and loudly rather than at 3pm on the
  * first request that happens to need it.
  */
+const DEV_JWT_FALLBACK = 'dev-saas-jwt-secret-key-at-least-32-chars-long-1234567890';
+const DEV_SUPERADMIN_FALLBACK = 'dev-superadmin-secret-key-at-least-32-chars-long';
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -75,9 +78,9 @@ const schema = z.object({
   /** Clock skew tolerance for token exp/nbf, in seconds. */
   OIDC_CLOCK_TOLERANCE: z.coerce.number().int().nonnegative().default(30),
 
-  /** Secret key for signing and verifying native SaaS JWT tokens */
-  JWT_SECRET: z.string().default('dev-saas-jwt-secret-key-at-least-32-chars-long-1234567890'),
-  SUPERADMIN_SECRET: z.string().default('dev-superadmin-secret-key-at-least-32-chars-long'),
+  /** Secret key for signing and verifying native SaaS & Superadmin JWT tokens (no production fallback). */
+  JWT_SECRET: z.string().min(32).optional(),
+  SUPERADMIN_SECRET: z.string().min(32).optional(),
 });
 
 export type Config = z.infer<typeof schema>;
@@ -93,7 +96,12 @@ function load(): Config {
     console.error(`Invalid configuration:\n${issues}`);
     process.exit(1);
   }
-  return parsed.data;
+  const data = parsed.data;
+  if (data.NODE_ENV !== 'production') {
+    data.JWT_SECRET ??= DEV_JWT_FALLBACK;
+    data.SUPERADMIN_SECRET ??= DEV_SUPERADMIN_FALLBACK;
+  }
+  return data;
 }
 
 export const config: Config = load();
@@ -107,10 +115,18 @@ export function requireServerConfig(): {
   DATABASE_URL: string;
   OIDC_ISSUER_URL?: string | undefined;
   OIDC_AUDIENCE?: string | undefined;
-  JWT_SECRET: string;
+  JWT_SECRET?: string | undefined;
 } {
   if (!config.DATABASE_URL) {
     throw new Error('Missing required configuration for the API server: DATABASE_URL');
+  }
+  if (config.NODE_ENV === 'production') {
+    if (!config.OIDC_ISSUER_URL && (!config.JWT_SECRET || config.JWT_SECRET === DEV_JWT_FALLBACK)) {
+      throw new Error('Missing strong JWT_SECRET (>= 32 chars) in production without OIDC_ISSUER_URL');
+    }
+    if (config.JWT_SECRET === DEV_JWT_FALLBACK || config.SUPERADMIN_SECRET === DEV_SUPERADMIN_FALLBACK) {
+      throw new Error('Refusing to start production server with development fallback signing secrets');
+    }
   }
   return {
     DATABASE_URL: config.DATABASE_URL,

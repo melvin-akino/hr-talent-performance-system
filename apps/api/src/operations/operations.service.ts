@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DbService, RequestContext } from '../db/db.service';
+import { isManagerOrHrOf } from '../common/roles';
 
 @Injectable()
 export class OperationsService {
@@ -40,7 +41,7 @@ export class OperationsService {
   async listExpenses(ctx: RequestContext) {
     return this.db.withContext(ctx, async (client) => {
       const roles = await this.getCallerRoles(client, ctx);
-      const isApprover = roles.some((r) => ['hr_admin', 'hr_partner', 'manager'].includes(r));
+      const isHr = roles.some((r) => ['hr_admin', 'hr_partner'].includes(r));
 
       const res = await client.query(
         `SELECT ec.*,
@@ -51,10 +52,10 @@ export class OperationsService {
            JOIN employee e ON e.id = ec.employee_id
            LEFT JOIN employee rev ON rev.id = ec.reviewed_by
           WHERE ec.org_id = app.current_org_id()
-            AND ($1::boolean = TRUE OR ec.employee_id = $2)
+            AND ($1::boolean = TRUE OR app.is_manager_of(ec.employee_id) OR ec.employee_id = $2)
           ORDER BY (ec.status = 'pending') DESC, ec.claim_date DESC, ec.created_at DESC
           LIMIT 200`,
-        [isApprover, ctx.employeeId],
+        [isHr, ctx.employeeId],
       );
       return res.rows;
     });
@@ -64,8 +65,9 @@ export class OperationsService {
     ctx: RequestContext,
     dto: { claimDate?: string; category?: string; description: string; amount: number; receiptRef?: string },
   ) {
-    if (!dto.description?.trim() || !dto.amount || Number(dto.amount) <= 0) {
-      throw new BadRequestException('Valid description and positive amount are required');
+    const amt = Number(dto.amount);
+    if (!dto.description?.trim() || !Number.isFinite(amt) || amt <= 0) {
+      throw new BadRequestException('Valid description and positive finite amount are required');
     }
     return this.db.withContext(ctx, async (client) => {
       const res = await client.query(
@@ -78,7 +80,7 @@ export class OperationsService {
           dto.claimDate || null,
           dto.category || 'travel',
           dto.description.trim(),
-          Number(dto.amount),
+          amt,
           dto.receiptRef || null,
         ],
       );
@@ -92,8 +94,35 @@ export class OperationsService {
     status: 'approved' | 'rejected' | 'paid',
     note?: string,
   ) {
+    if (!['approved', 'rejected', 'paid'].includes(status)) {
+      throw new BadRequestException('Invalid expense status transition');
+    }
     return this.db.withContext(ctx, async (client) => {
-      await this.requireRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+      const existingRes = await client.query<{ employee_id: string; status: string }>(
+        `SELECT employee_id, status FROM expense_claim WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
+        [id],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) throw new NotFoundException('Expense claim not found');
+
+      const scope = await isManagerOrHrOf(client, ctx, existing.employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can review this expense claim');
+      }
+      if (existing.employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve or pay your own expense claim');
+      }
+
+      if (status === 'approved' || status === 'rejected') {
+        if (existing.status !== 'pending') {
+          throw new BadRequestException(`Cannot ${status} expense from status '${existing.status}'`);
+        }
+      } else if (status === 'paid') {
+        if (existing.status !== 'approved') {
+          throw new BadRequestException('Expense claim must be approved before marking as paid');
+        }
+      }
+
       const res = await client.query(
         `UPDATE expense_claim
             SET status = $1,
@@ -104,7 +133,6 @@ export class OperationsService {
           RETURNING *`,
         [status, ctx.employeeId, note || null, id],
       );
-      if (!res.rows[0]) throw new NotFoundException('Expense claim not found');
       return res.rows[0];
     });
   }

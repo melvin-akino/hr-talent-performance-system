@@ -1,13 +1,16 @@
 import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 import { randomUUID } from 'node:crypto';
 import type { Request, Response, NextFunction } from 'express';
 import { AppModule } from './app.module';
-import { config } from './config/config';
+import { config, requireServerConfig } from './config/config';
 import { logger } from './common/logger';
 import { AllExceptionsFilter } from './common/exception.filter';
 import { NotificationWorkerService } from './notifications/notification-worker.service';
+
+const REQUEST_ID_RE = /^[a-zA-Z0-9._-]{1,64}$/;
 
 /**
  * Everything that turns a bare Nest app into *this* API: the route prefix, the
@@ -23,9 +26,10 @@ export function configureApp(app: INestApplication): void {
   app.setGlobalPrefix('api');
   app.useGlobalFilters(new AllExceptionsFilter());
 
-  // Correlation id, propagated into audit_log via app.request_id.
+  // Correlation id, validated and propagated into audit_log via app.request_id.
   app.use((req: Request, res: Response, next: NextFunction) => {
-    const id = (req.headers['x-request-id'] as string) ?? randomUUID();
+    const rawId = req.headers['x-request-id'];
+    const id = typeof rawId === 'string' && REQUEST_ID_RE.test(rawId) ? rawId : randomUUID();
     req.headers['x-request-id'] = id;
     res.setHeader('x-request-id', id);
     next();
@@ -37,7 +41,10 @@ export function configureApp(app: INestApplication): void {
 }
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { logger: false });
+  requireServerConfig();
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: false, bodyParser: false });
+  app.useBodyParser('json', { limit: '5mb' });
+  app.useBodyParser('urlencoded', { limit: '5mb', extended: true });
 
   configureApp(app);
 

@@ -10,6 +10,7 @@ import {
 import { z } from 'zod';
 import { AuthService } from './auth.service';
 import { AuthGuard, type AuthenticatedRequest } from './auth.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -21,6 +22,8 @@ export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
   @Post('login')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'auth-login', windowMs: 15 * 60 * 1000, max: 20 })
   async login(@Body() body: unknown) {
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {

@@ -123,9 +123,10 @@ export class EmployeesController {
   @Delete(':id/documents/:docId')
   deleteDocument(
     @Req() req: AuthenticatedRequest,
+    @Param('id', ParseUUIDPipe) id: string,
     @Param('docId', ParseUUIDPipe) docId: string,
   ) {
-    return this.employees.deleteDocument(req.auth, docId);
+    return this.employees.deleteDocument(req.auth, id, docId);
   }
 
   /**

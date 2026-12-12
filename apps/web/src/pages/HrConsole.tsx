@@ -11,6 +11,7 @@ export default function HrConsole() {
   const { period, periods } = usePeriod();
   const qc = useQueryClient();
   const [showNewPeriod, setShowNewPeriod] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const dash = useQuery({
     queryKey: ['dashboard', 'hr', period?.id],
@@ -28,13 +29,22 @@ export default function HrConsole() {
   });
 
   const exportCsv = async () => {
-    const csv = await api<string>(`/dashboards/export/${period!.id}`, { raw: true });
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `goals-${period!.name}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setExportError(null);
+    let url: string | null = null;
+    try {
+      const csv = await api<string>(`/dashboards/export/${period!.id}`, { raw: true });
+      url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `goals-${period!.name}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err: any) {
+      setExportError(err?.message || 'Unable to export CSV.');
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
   };
 
   if (!period && !showNewPeriod) {
@@ -102,10 +112,10 @@ export default function HrConsole() {
           {period?.state === 'closed' && 'Everything is frozen. This period is now historical record.'}
           {period?.state === 'draft' && 'Not yet open. Nobody can add goals.'}
         </p>
-        {setState.error ? (
+        {setState.error || exportError ? (
           <div className="mt-3 space-y-2">
-            <ErrorNote error={setState.error} />
-            <WeightViolationList error={setState.error} />
+            <ErrorNote error={exportError || setState.error} />
+            {setState.error && <WeightViolationList error={setState.error} />}
           </div>
         ) : null}
       </Card>

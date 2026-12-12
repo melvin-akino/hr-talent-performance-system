@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { safeHttpUrlSchema } from '../common/roles';
 
 /**
  * Request contracts. Shared shape definitions so validation lives in one place
@@ -65,7 +66,7 @@ export const createCheckin = z.object({
   progressPct: z.number().optional(),
   statusFlag: checkinStatus,
   comment: z.string().trim().max(4000).optional(),
-  evidenceUrl: z.string().url().max(2048).optional(),
+  evidenceUrl: safeHttpUrlSchema.optional(),
   periodEnding: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   /** When present, also updates the target's actual value. */
   updateActual: z.boolean().default(false),

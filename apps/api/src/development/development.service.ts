@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { z } from 'zod';
 import { DbService, RequestContext } from '../db/db.service';
+import { safeHttpUrlSchema } from '../common/roles';
 
 export const createPlan = z.object({
   /** Omit to create your own plan. */
@@ -34,7 +35,7 @@ export const createLearningResource = z.object({
   description: z.string().trim().max(4000).optional(),
   resourceType: z.enum(['course', 'document', 'video', 'book', 'workshop',
                         'link', 'mentoring']),
-  url: z.string().url().max(2048).optional(),
+  url: safeHttpUrlSchema.optional(),
   provider: z.string().trim().max(200).optional(),
   durationMinutes: z.number().int().positive().optional(),
   competencyId: z.string().uuid().optional(),

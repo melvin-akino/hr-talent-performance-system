@@ -92,9 +92,12 @@ export default function RecruitmentAndAudit() {
     },
   });
 
+  const [appEmailError, setAppEmailError] = useState<string | null>(null);
+
   const createApp = useMutation({
     mutationFn: () => api('/operations/applicants', { method: 'POST', body: appForm }),
     onSuccess: () => {
+      setAppEmailError(null);
       setAppForm({ ...appForm, fullName: '', email: '', phone: '' });
       void qc.invalidateQueries({ queryKey: ['operations', 'applicants'] });
       void qc.invalidateQueries({ queryKey: ['operations', 'requisitions'] });
@@ -150,10 +153,31 @@ export default function RecruitmentAndAudit() {
                 </select>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                   <input className="input" placeholder="Candidate Full Name" value={appForm.fullName} onChange={(e) => setAppForm({ ...appForm, fullName: e.target.value })} />
-                  <input className="input" type="email" placeholder="Email Address" value={appForm.email} onChange={(e) => setAppForm({ ...appForm, email: e.target.value })} />
+                  <input
+                    className="input"
+                    type="email"
+                    placeholder="Email Address"
+                    value={appForm.email}
+                    onChange={(e) => {
+                      setAppEmailError(null);
+                      setAppForm({ ...appForm, email: e.target.value });
+                    }}
+                  />
                 </div>
-                <ErrorNote error={createApp.error} />
-                <Btn variant="primary" disabled={createApp.isPending || !appForm.requisitionId || !appForm.fullName.trim()} onClick={() => createApp.mutate()}>
+                <ErrorNote error={appEmailError || createApp.error} />
+                <Btn
+                  variant="primary"
+                  disabled={createApp.isPending || !appForm.requisitionId || !appForm.fullName.trim()}
+                  onClick={() => {
+                    const emailTrimmed = appForm.email.trim();
+                    if (emailTrimmed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTrimmed)) {
+                      setAppEmailError('Enter a valid applicant email address.');
+                      return;
+                    }
+                    setAppEmailError(null);
+                    createApp.mutate();
+                  }}
+                >
                   {createApp.isPending ? 'Adding...' : '+ Add Applicant'}
                 </Btn>
               </div>
@@ -194,6 +218,7 @@ export default function RecruitmentAndAudit() {
           </Card>
 
           <Card kicker="Applicant Pipeline">
+            <ErrorNote error={moveStage.error} />
             {applicants.isLoading ? <Spinner /> : (applicants.data ?? []).length === 0 ? (
               <EmptyState title="No applicants in pipeline yet" />
             ) : (

@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api, getSaasToken, resolveApiPath } from '../../auth';
+import { api, currentUser, resolveApiPath } from '../../auth';
 import type { Employee } from '../../types';
 import { Card, Tag } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
 
 interface Branch {
   id: string;
@@ -130,12 +131,13 @@ export default function PayrollDashboard() {
   const [yearEndYear, setYearEndYear] = useState<number>(new Date().getFullYear());
   const [compSearch, setCompSearch] = useState('');
   const [editingComp, setEditingComp] = useState<any | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   // Form state for Loan Modal
   const [loanForm, setLoanForm] = useState({
     employeeId: '',
-    loanType: 'sss_salary_loan',
-    referenceNumber: '',
+    loanType: 'sss_salary',
+    referenceNo: '',
     principalAmount: '20000',
     monthlyAmortization: '1000',
     totalTermsMonths: 24,
@@ -144,17 +146,16 @@ export default function PayrollDashboard() {
 
   // Form state for Service Charge Pool
   const [serviceChargeForm, setServiceChargeForm] = useState({
-    poolPeriod: new Date().toISOString().slice(0, 7),
-    totalCollectedAmount: '250000',
-    distributionDate: new Date().toISOString().slice(0, 10),
+    payrollRunId: '',
+    totalPoolAmount: '250000',
   });
 
   // Form state for Retro Pay Calculator
   const [retroForm, setRetroForm] = useState({
     employeeId: '',
-    effectiveDate: new Date().toISOString().slice(0, 8) + '01',
-    previousMonthlyRate: '25000',
+    effectiveFrom: new Date().toISOString().slice(0, 8) + '01',
     newMonthlyRate: '30000',
+    targetPayrollRunId: '',
   });
 
   // Form state for Compute Run Modal
@@ -174,6 +175,12 @@ export default function PayrollDashboard() {
   const branchesQuery = useQuery({
     queryKey: ['payroll-branches'],
     queryFn: () => api<Branch[]>('/payroll/branches'),
+    enabled: phPayrollEnabled,
+  });
+
+  const employeesListQuery = useQuery({
+    queryKey: ['payroll-employees-directory'],
+    queryFn: () => api<Employee[]>('/employees?limit=200'),
     enabled: phPayrollEnabled,
   });
 
@@ -279,19 +286,25 @@ export default function PayrollDashboard() {
   });
 
   const downloadBir1604c = async () => {
+    setDownloadError(null);
     try {
-      const token = getSaasToken();
+      const user = await currentUser();
       const response = await fetch(resolveApiPath(`/payroll/bir-1604c/csv?year=${yearEndYear}`), {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: user?.access_token ? { Authorization: `Bearer ${user.access_token}` } : {},
       });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(text || `Download failed (${response.status})`);
+      }
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `BIR_1604C_Alphalist_${yearEndYear}.csv`;
       a.click();
-    } catch (e) {
-      console.error('Failed to download BIR 1604-C CSV', e);
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setDownloadError(e?.message || 'Failed to download BIR 1604-C CSV');
     }
   };
 
@@ -334,7 +347,15 @@ export default function PayrollDashboard() {
     mutationFn: (data: typeof loanForm) =>
       api('/payroll/loans', {
         method: 'POST',
-        body: data,
+        body: {
+          employeeId: data.employeeId,
+          loanType: data.loanType,
+          referenceNo: data.referenceNo.trim(),
+          principalAmount: Number(data.principalAmount),
+          monthlyAmortization: Number(data.monthlyAmortization),
+          totalTermsMonths: Number(data.totalTermsMonths) || 24,
+          startDate: data.startDate,
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payroll-loans'] });
@@ -343,7 +364,7 @@ export default function PayrollDashboard() {
   });
 
   const updateLoanStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: 'active' | 'paused' | 'paid_off' }) =>
+    mutationFn: ({ id, status }: { id: string; status: 'active' | 'paused' | 'fully_paid' }) =>
       api(`/payroll/loans/${id}/status`, {
         method: 'PATCH',
         body: { status },
@@ -357,10 +378,15 @@ export default function PayrollDashboard() {
     mutationFn: (data: typeof serviceChargeForm) =>
       api('/payroll/service-charge', {
         method: 'POST',
-        body: data,
+        body: {
+          payrollRunId: data.payrollRunId || currentRunId,
+          totalPoolAmount: Number(data.totalPoolAmount),
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payroll-service-charge'] });
+      queryClient.invalidateQueries({ queryKey: ['payroll-run', currentRunId] });
+      queryClient.invalidateQueries({ queryKey: ['payroll-runs'] });
       setShowServiceChargeModal(false);
     },
   });
@@ -370,7 +396,12 @@ export default function PayrollDashboard() {
     mutationFn: (data: typeof retroForm) =>
       api('/payroll/retro-pay', {
         method: 'POST',
-        body: data,
+        body: {
+          employeeId: data.employeeId,
+          effectiveFrom: data.effectiveFrom,
+          newMonthlyRate: Number(data.newMonthlyRate),
+          targetPayrollRunId: data.targetPayrollRunId || currentRunId || undefined,
+        },
       }),
     onSuccess: (res) => {
       setRetroResult(res);
@@ -381,37 +412,49 @@ export default function PayrollDashboard() {
   // Download helpers
   const downloadDisbursement = async (bank: string) => {
     if (!currentRunId) return;
+    setDownloadError(null);
     try {
-      const token = getSaasToken();
+      const user = await currentUser();
       const response = await fetch(resolveApiPath(`/payroll/runs/${currentRunId}/disbursement/${bank.toLowerCase()}`), {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: user?.access_token ? { Authorization: `Bearer ${user.access_token}` } : {},
       });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(text || `Download failed (${response.status})`);
+      }
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `Disbursement_${bank.toUpperCase()}_${currentRunId.slice(0, 8)}.csv`;
       a.click();
-    } catch (e) {
-      console.error('Failed to download disbursement file', e);
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setDownloadError(e?.message || 'Failed to download disbursement file');
     }
   };
 
   const downloadStatutory = async (agency: string) => {
     if (!currentRunId) return;
+    setDownloadError(null);
     try {
-      const token = getSaasToken();
+      const user = await currentUser();
       const response = await fetch(resolveApiPath(`/payroll/runs/${currentRunId}/statutory/${agency.toLowerCase()}`), {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        headers: user?.access_token ? { Authorization: `Bearer ${user.access_token}` } : {},
       });
+      if (!response.ok) {
+        const text = await response.text().catch(() => '');
+        throw new Error(text || `Download failed (${response.status})`);
+      }
       const blob = await response.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = `${agency.toUpperCase()}_Report_${currentRunId.slice(0, 8)}.csv`;
       a.click();
-    } catch (e) {
-      console.error('Failed to download statutory report', e);
+      window.URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setDownloadError(e?.message || 'Failed to download statutory report');
     }
   };
 
@@ -475,9 +518,21 @@ export default function PayrollDashboard() {
 
   const selectedRun = runDetailQuery.data?.run || runs[0];
   const lineItems = runDetailQuery.data?.lineItems || [];
+  const allEmployees = employeesListQuery.data || [];
+  const activeError =
+    downloadError ||
+    (computeMutation.error as Error | null)?.message ||
+    (disburseMutation.error as Error | null)?.message ||
+    (updateLoanStatusMutation.error as Error | null)?.message ||
+    (compute13thMutation.error as Error | null)?.message;
 
   return (
     <div style={{ width: '100%' }}>
+      {activeError && (
+        <div style={{ marginBottom: '12px' }}>
+          <ErrorNote error={new Error(activeError)} />
+        </div>
+      )}
       {/* Top Header */}
       <div style={{
         display: 'flex',
@@ -980,11 +1035,11 @@ export default function PayrollDashboard() {
                           Resume
                         </button>
                       )}
-                      {l.status !== 'paid_off' && (
+                      {l.status !== 'fully_paid' && l.status !== 'paid_off' && (
                         <button
                           className="btn btn-ghost btn-sm"
                           disabled={updateLoanStatusMutation.isPending}
-                          onClick={() => updateLoanStatusMutation.mutate({ id: l.id, status: 'paid_off' })}
+                          onClick={() => updateLoanStatusMutation.mutate({ id: l.id, status: 'fully_paid' })}
                         >
                           Mark Paid
                         </button>
@@ -1155,33 +1210,31 @@ export default function PayrollDashboard() {
                   <th style={{ padding: '12px 14px' }}>Adjustment Type</th>
                   <th style={{ padding: '12px 14px', textAlign: 'right' }}>Amount</th>
                   <th style={{ padding: '12px 14px', textAlign: 'center' }}>Taxable</th>
-                  <th style={{ padding: '12px 14px' }}>Effective Date</th>
-                  <th style={{ padding: '12px 14px' }}>Remarks</th>
-                  <th style={{ padding: '12px 14px', textAlign: 'center' }}>Status</th>
+                  <th style={{ padding: '12px 14px' }}>Logged Date</th>
+                  <th style={{ padding: '12px 14px' }}>Reason / Remarks</th>
                 </tr>
               </thead>
               <tbody>
                 {adjustmentsQuery.data && adjustmentsQuery.data.length > 0 ? (
-                  adjustmentsQuery.data.map((adj) => (
+                  adjustmentsQuery.data.map((adj: any) => (
                     <tr key={adj.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
-                      <td style={{ padding: '12px 14px', fontWeight: 600 }}>{adj.last_name}, {adj.first_name}</td>
-                      <td style={{ padding: '12px 14px', textTransform: 'capitalize' }}>{adj.adjustment_type.replace(/_/g, ' ')}</td>
+                      <td style={{ padding: '12px 14px', fontWeight: 600 }}>
+                        {adj.employeeName || `${adj.last_name ?? ''}, ${adj.first_name ?? ''}`}
+                      </td>
+                      <td style={{ padding: '12px 14px', textTransform: 'capitalize' }}>
+                        {String(adj.adjustment_type || 'adjustment').replace(/_/g, ' ')}
+                      </td>
                       <td style={{ padding: '12px 14px', textAlign: 'right', fontWeight: 600, color: Number(adj.amount) >= 0 ? '#10b981' : '#f87171' }}>
                         ₱{Number(adj.amount).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                       </td>
                       <td style={{ padding: '12px 14px', textAlign: 'center' }}>{adj.is_taxable ? 'Yes' : 'No (Tax-Exempt)'}</td>
-                      <td style={{ padding: '12px 14px' }}>{adj.effective_date}</td>
-                      <td style={{ padding: '12px 14px', color: 'var(--color-muted)' }}>{adj.remarks || '—'}</td>
-                      <td style={{ padding: '12px 14px', textAlign: 'center' }}>
-                        <Tag tone={adj.status === 'applied' ? 'accent' : 'neutral'}>
-                          {adj.status.toUpperCase()}
-                        </Tag>
-                      </td>
+                      <td style={{ padding: '12px 14px' }}>{String(adj.effective_date || adj.created_at || '').slice(0, 10)}</td>
+                      <td style={{ padding: '12px 14px', color: 'var(--color-muted)' }}>{adj.reason || adj.remarks || '—'}</td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={7} style={{ padding: '32px', textAlign: 'center', color: 'var(--color-muted)' }}>
+                    <td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: 'var(--color-muted)' }}>
                       No adjustments logged. Use 'Calculate Retro Pay' above to simulate backpay.
                     </td>
                   </tr>
@@ -1214,6 +1267,7 @@ export default function PayrollDashboard() {
             <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 600 }}>
               Register Employee Loan
             </h3>
+            {createLoanMutation.error && <div style={{ marginBottom: '12px' }}><ErrorNote error={createLoanMutation.error} /></div>}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
@@ -1227,9 +1281,9 @@ export default function PayrollDashboard() {
                   onChange={(e) => setLoanForm({ ...loanForm, employeeId: e.target.value })}
                 >
                   <option value="">Select Employee...</option>
-                  {lineItems.map((item) => (
-                    <option key={item.employee_id} value={item.employee_id}>
-                      {item.lastName}, {item.firstName} ({item.employeeNo})
+                  {allEmployees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.lastName}, {emp.firstName} ({emp.employeeNo})
                     </option>
                   ))}
                 </select>
@@ -1245,11 +1299,11 @@ export default function PayrollDashboard() {
                   value={loanForm.loanType}
                   onChange={(e) => setLoanForm({ ...loanForm, loanType: e.target.value })}
                 >
-                  <option value="sss_salary_loan">SSS Salary Loan</option>
-                  <option value="sss_calamity_loan">SSS Calamity Loan</option>
+                  <option value="sss_salary">SSS Salary Loan</option>
+                  <option value="sss_calamity">SSS Calamity Loan</option>
                   <option value="pagibig_mpl">Pag-IBIG Multi-Purpose Loan (MPL)</option>
-                  <option value="pagibig_housing_loan">Pag-IBIG Housing Loan</option>
-                  <option value="company_emergency_loan">Company Emergency / Salary Loan</option>
+                  <option value="pagibig_housing">Pag-IBIG Housing Loan</option>
+                  <option value="company_emergency">Company Emergency / Salary Loan</option>
                 </select>
               </div>
 
@@ -1262,8 +1316,8 @@ export default function PayrollDashboard() {
                   className="input"
                   style={{ width: '100%' }}
                   placeholder="e.g. SSS-LN-2026-9921"
-                  value={loanForm.referenceNumber}
-                  onChange={(e) => setLoanForm({ ...loanForm, referenceNumber: e.target.value })}
+                  value={loanForm.referenceNo}
+                  onChange={(e) => setLoanForm({ ...loanForm, referenceNo: e.target.value })}
                 />
               </div>
 
@@ -1299,7 +1353,7 @@ export default function PayrollDashboard() {
               <button className="btn btn-secondary" onClick={() => setShowLoanModal(false)}>Cancel</button>
               <button
                 className="btn btn-primary"
-                disabled={!loanForm.employeeId || createLoanMutation.isPending}
+                disabled={!loanForm.employeeId || !loanForm.referenceNo.trim() || createLoanMutation.isPending}
                 onClick={() => createLoanMutation.mutate(loanForm)}
               >
                 {createLoanMutation.isPending ? 'Saving...' : 'Register Loan'}
@@ -1331,18 +1385,25 @@ export default function PayrollDashboard() {
             <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 600 }}>
               Distribute Service Charge Pool (RA 11360)
             </h3>
+            {distributeServiceChargeMutation.error && (
+              <div style={{ marginBottom: '12px' }}><ErrorNote error={distributeServiceChargeMutation.error} /></div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>
-                  Pool Period (YYYY-MM)
+                  Target Payroll Run (Draft / Computed)
                 </label>
-                <input
-                  type="month"
+                <select
                   className="input"
                   style={{ width: '100%' }}
-                  value={serviceChargeForm.poolPeriod}
-                  onChange={(e) => setServiceChargeForm({ ...serviceChargeForm, poolPeriod: e.target.value })}
-                />
+                  value={serviceChargeForm.payrollRunId || currentRunId || ''}
+                  onChange={(e) => setServiceChargeForm({ ...serviceChargeForm, payrollRunId: e.target.value })}
+                >
+                  <option value="">Select Payroll Run...</option>
+                  {runs.filter((r) => r.status === 'draft' || r.status === 'computed').map((r) => (
+                    <option key={r.id} value={r.id}>{r.title} ({r.code})</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>
@@ -1350,22 +1411,23 @@ export default function PayrollDashboard() {
                 </label>
                 <input
                   type="number"
+                  min={1}
                   className="input"
                   style={{ width: '100%' }}
-                  value={serviceChargeForm.totalCollectedAmount}
-                  onChange={(e) => setServiceChargeForm({ ...serviceChargeForm, totalCollectedAmount: e.target.value })}
+                  value={serviceChargeForm.totalPoolAmount}
+                  onChange={(e) => setServiceChargeForm({ ...serviceChargeForm, totalPoolAmount: e.target.value })}
                 />
               </div>
               <div style={{ padding: '10px', backgroundColor: 'var(--color-surface-hover)', borderRadius: '6px', fontSize: '15px' }}>
-                <div>• <strong>85% Covered Worker Share:</strong> ₱{(Number(serviceChargeForm.totalCollectedAmount) * 0.85).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-                <div style={{ color: 'var(--color-muted)', marginTop: '2px' }}>• 15% Management / Breakage Reserve: ₱{(Number(serviceChargeForm.totalCollectedAmount) * 0.15).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                <div>• <strong>85% Covered Worker Share:</strong> ₱{(Number(serviceChargeForm.totalPoolAmount || 0) * 0.85).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
+                <div style={{ color: 'var(--color-muted)', marginTop: '2px' }}>• 15% Management / Breakage Reserve: ₱{(Number(serviceChargeForm.totalPoolAmount || 0) * 0.15).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
               </div>
             </div>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '24px' }}>
               <button className="btn btn-secondary" onClick={() => setShowServiceChargeModal(false)}>Cancel</button>
               <button
                 className="btn btn-primary"
-                disabled={distributeServiceChargeMutation.isPending}
+                disabled={!(serviceChargeForm.payrollRunId || currentRunId) || Number(serviceChargeForm.totalPoolAmount) <= 0 || distributeServiceChargeMutation.isPending}
                 onClick={() => distributeServiceChargeMutation.mutate(serviceChargeForm)}
               >
                 {distributeServiceChargeMutation.isPending ? 'Distributing...' : 'Distribute Pool'}
@@ -1397,6 +1459,9 @@ export default function PayrollDashboard() {
             <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 600 }}>
               Calculate Retroactive Salary Increase
             </h3>
+            {calculateRetroMutation.error && (
+              <div style={{ marginBottom: '12px' }}><ErrorNote error={calculateRetroMutation.error} /></div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>Select Employee</label>
@@ -1407,40 +1472,45 @@ export default function PayrollDashboard() {
                   onChange={(e) => setRetroForm({ ...retroForm, employeeId: e.target.value })}
                 >
                   <option value="">Select Employee...</option>
-                  {lineItems.map((item) => (
-                    <option key={item.employee_id} value={item.employee_id}>
-                      {item.lastName}, {item.firstName} ({item.employeeNo})
+                  {allEmployees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>
+                      {emp.lastName}, {emp.firstName} ({emp.employeeNo})
                     </option>
                   ))}
                 </select>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>Effective Date of Increase</label>
-                <input
-                  type="date"
+                <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>Target Payroll Run (To Credit Adjustment)</label>
+                <select
                   className="input"
                   style={{ width: '100%' }}
-                  value={retroForm.effectiveDate}
-                  onChange={(e) => setRetroForm({ ...retroForm, effectiveDate: e.target.value })}
-                />
+                  value={retroForm.targetPayrollRunId || currentRunId || ''}
+                  onChange={(e) => setRetroForm({ ...retroForm, targetPayrollRunId: e.target.value })}
+                >
+                  <option value="">Preview Calculation Only</option>
+                  {runs.map((r) => (
+                    <option key={r.id} value={r.id}>{r.title} ({r.code})</option>
+                  ))}
+                </select>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>Old Monthly Rate (₱)</label>
+                  <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>Effective From</label>
                   <input
-                    type="number"
+                    type="date"
                     className="input"
                     style={{ width: '100%' }}
-                    value={retroForm.previousMonthlyRate}
-                    onChange={(e) => setRetroForm({ ...retroForm, previousMonthlyRate: e.target.value })}
+                    value={retroForm.effectiveFrom}
+                    onChange={(e) => setRetroForm({ ...retroForm, effectiveFrom: e.target.value })}
                   />
                 </div>
                 <div>
                   <label style={{ display: 'block', fontSize: '15px', color: 'var(--color-muted)', marginBottom: '4px' }}>New Monthly Rate (₱)</label>
                   <input
                     type="number"
+                    min={1}
                     className="input"
                     style={{ width: '100%' }}
                     value={retroForm.newMonthlyRate}
@@ -1451,8 +1521,12 @@ export default function PayrollDashboard() {
 
               {retroResult && (
                 <div style={{ padding: '12px', backgroundColor: 'rgba(16, 185, 129, 0.15)', borderRadius: '8px', border: '1px solid #10b981', marginTop: '8px' }}>
-                  <div style={{ fontWeight: 600, color: '#10b981', fontSize: '15px' }}>Computed Backpay: ₱{Number(retroResult.totalRetroPay).toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-                  <div style={{ fontSize: '15px', color: 'var(--color-fg)', marginTop: '2px' }}>Across {retroResult.cutoffsAffected} previous payroll cut-off period(s). Adjustment queued!</div>
+                  <div style={{ fontWeight: 600, color: '#10b981', fontSize: '15px' }}>
+                    Computed Backpay: ₱{Number(retroResult.totalDifferential ?? retroResult.totalRetroPay ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </div>
+                  <div style={{ fontSize: '15px', color: 'var(--color-fg)', marginTop: '2px' }}>
+                    Across {retroResult.cutoffsAdjusted ?? retroResult.cutoffsAffected ?? 0} previous disbursed cut-off period(s).
+                  </div>
                 </div>
               )}
             </div>

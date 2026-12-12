@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../auth';
+import { safeHref } from '../lib/safe-url';
 import { ErrorNote, Field, Spinner, inputClass } from '../components/ui';
 import { Bar, Btn, Card, EmptyState, PageHead, Stat, Tag } from '../components/ds';
 
@@ -273,8 +274,8 @@ function PlanDetail({ planId, state }: { planId: string; state: string }) {
                   </p>
                   {a.learningResourceTitle && (
                     <p style={{ margin: '4px 0 0', fontSize: 15 }}>
-                      {a.learningResourceUrl ? (
-                        <a href={a.learningResourceUrl} target="_blank"
+                      {safeHref(a.learningResourceUrl) ? (
+                        <a href={safeHref(a.learningResourceUrl)} target="_blank"
                            rel="noreferrer noopener">
                           {a.learningResourceTitle}
                         </a>
@@ -486,8 +487,8 @@ function Learning() {
                 {assignments.data?.map((a) => (
                   <tr key={a.id}>
                     <td>
-                      {a.url ? (
-                        <a href={a.url} target="_blank" rel="noreferrer noopener"
+                      {safeHref(a.url) ? (
+                        <a href={safeHref(a.url)} target="_blank" rel="noreferrer noopener"
                            style={{ fontWeight: 500 }}>
                           {a.title}
                         </a>

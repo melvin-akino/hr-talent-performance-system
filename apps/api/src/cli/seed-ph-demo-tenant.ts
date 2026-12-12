@@ -826,7 +826,7 @@ async function main() {
 
       // User Credentials
       const userPass = spec.employeeNo === 'EMP-0001' ? ADMIN_PASSWORD : DEFAULT_PASSWORD;
-      const passHash = hashPassword(userPass);
+      const passHash = await hashPassword(userPass);
       await client.query(
         `INSERT INTO app.user_credential (
            employee_id, org_id, email, password_hash, is_verified, must_change_password

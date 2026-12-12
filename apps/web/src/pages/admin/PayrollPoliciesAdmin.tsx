@@ -2,14 +2,24 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
 import { Card, Tag } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
+
+interface JobRank {
+  id: string;
+  code: string;
+  name: string;
+  rankNo: number;
+}
 
 interface SalaryMatrix {
   id: string;
-  grade_code: string;
-  grade_name: string;
-  min_monthly_rate: string | number;
-  max_monthly_rate: string | number;
-  industry_type: string;
+  job_rank_id: string;
+  rankCode?: string;
+  rankName?: string;
+  rankNo?: number;
+  min_salary: string | number;
+  mid_salary: string | number;
+  max_salary: string | number;
   region: string;
 }
 
@@ -18,27 +28,24 @@ export default function PayrollPoliciesAdmin() {
   const [showAddMatrixModal, setShowAddMatrixModal] = useState(false);
   const [editingMatrixId, setEditingMatrixId] = useState<string | null>(null);
   const [editMatrixForm, setEditMatrixForm] = useState<{
-    gradeCode: string;
-    gradeName: string;
-    minMonthlyRate: number;
-    maxMonthlyRate: number;
+    jobRankId: string;
+    minSalary: number;
+    midSalary: number;
+    maxSalary: number;
     region: string;
-    industryType: string;
   }>({
-    gradeCode: '',
-    gradeName: '',
-    minMonthlyRate: 0,
-    maxMonthlyRate: 0,
+    jobRankId: '',
+    minSalary: 0,
+    midSalary: 0,
+    maxSalary: 0,
     region: 'NCR',
-    industryType: 'General',
   });
 
   const [matrixForm, setMatrixForm] = useState({
-    gradeCode: '',
-    gradeName: '',
-    minMonthlyRate: 20000,
-    maxMonthlyRate: 35000,
-    industryType: 'General',
+    jobRankId: '',
+    minSalary: 20000,
+    midSalary: 27500,
+    maxSalary: 35000,
     region: 'NCR',
   });
 
@@ -47,21 +54,31 @@ export default function PayrollPoliciesAdmin() {
     queryFn: () => api<SalaryMatrix[]>('/payroll/salary-matrix'),
   });
 
+  const { data: ranks } = useQuery({
+    queryKey: ['ranks'],
+    queryFn: () => api<JobRank[]>('/ranks'),
+  });
+
   const createMatrixMutation = useMutation({
     mutationFn: (body: typeof matrixForm) =>
       api<SalaryMatrix>('/payroll/salary-matrix', {
         method: 'POST',
-        body,
+        body: {
+          jobRankId: body.jobRankId,
+          region: body.region,
+          minSalary: Number(body.minSalary),
+          midSalary: Number(body.midSalary) || Math.round((Number(body.minSalary) + Number(body.maxSalary)) / 2),
+          maxSalary: Number(body.maxSalary),
+        },
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['salary-matrices'] });
       setShowAddMatrixModal(false);
       setMatrixForm({
-        gradeCode: '',
-        gradeName: '',
-        minMonthlyRate: 20000,
-        maxMonthlyRate: 35000,
-        industryType: 'General',
+        jobRankId: '',
+        minSalary: 20000,
+        midSalary: 27500,
+        maxSalary: 35000,
         region: 'NCR',
       });
     },
@@ -85,8 +102,14 @@ export default function PayrollPoliciesAdmin() {
     return <div style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>Loading payroll policies…</div>;
   }
 
+  const actionError =
+    (createMatrixMutation.error as Error | null) ||
+    (updateMatrixMutation.error as Error | null) ||
+    (deleteMatrixMutation.error as Error | null);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {actionError && <ErrorNote error={actionError} />}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 600 }}>Philippine Payroll, Tax & Salary Matrices Setup</h3>
@@ -109,12 +132,11 @@ export default function PayrollPoliciesAdmin() {
           <table className="table" style={{ width: '100%', fontSize: '14.5px' }}>
             <thead>
               <tr>
-                <th>Grade Code</th>
-                <th>Grade Name</th>
+                <th>Rank</th>
                 <th>Region Scope</th>
-                <th>Industry Type</th>
-                <th>Minimum Monthly Rate</th>
-                <th>Maximum Monthly Rate</th>
+                <th>Min Monthly Salary</th>
+                <th>Mid Monthly Salary</th>
+                <th>Max Monthly Salary</th>
                 <th />
               </tr>
             </thead>
@@ -123,19 +145,15 @@ export default function PayrollPoliciesAdmin() {
                 editingMatrixId === m.id ? (
                   <tr key={m.id}>
                     <td>
-                      <input
+                      <select
                         className="input-sm"
-                        style={{ width: 90 }}
-                        value={editMatrixForm.gradeCode}
-                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, gradeCode: e.target.value })}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        className="input-sm"
-                        value={editMatrixForm.gradeName}
-                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, gradeName: e.target.value })}
-                      />
+                        value={editMatrixForm.jobRankId}
+                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, jobRankId: e.target.value })}
+                      >
+                        {(ranks || []).map((r) => (
+                          <option key={r.id} value={r.id}>{r.code} — {r.name}</option>
+                        ))}
+                      </select>
                     </td>
                     <td>
                       <input
@@ -147,28 +165,32 @@ export default function PayrollPoliciesAdmin() {
                     </td>
                     <td>
                       <input
+                        type="number"
+                        min={0}
                         className="input-sm"
-                        style={{ width: 120 }}
-                        value={editMatrixForm.industryType}
-                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, industryType: e.target.value })}
+                        style={{ width: 110 }}
+                        value={editMatrixForm.minSalary}
+                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, minSalary: Number(e.target.value) })}
                       />
                     </td>
                     <td>
                       <input
                         type="number"
+                        min={0}
                         className="input-sm"
                         style={{ width: 110 }}
-                        value={editMatrixForm.minMonthlyRate}
-                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, minMonthlyRate: Number(e.target.value) })}
+                        value={editMatrixForm.midSalary}
+                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, midSalary: Number(e.target.value) })}
                       />
                     </td>
                     <td>
                       <input
                         type="number"
+                        min={0}
                         className="input-sm"
                         style={{ width: 110 }}
-                        value={editMatrixForm.maxMonthlyRate}
-                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, maxMonthlyRate: Number(e.target.value) })}
+                        value={editMatrixForm.maxSalary}
+                        onChange={(e) => setEditMatrixForm({ ...editMatrixForm, maxSalary: Number(e.target.value) })}
                       />
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -189,15 +211,16 @@ export default function PayrollPoliciesAdmin() {
                   </tr>
                 ) : (
                   <tr key={m.id}>
-                    <td style={{ fontFamily: 'monospace', fontWeight: 600 }}>{(m as any).rankCode || m.grade_code}</td>
-                    <td style={{ fontWeight: 600 }}>{(m as any).rankName || m.grade_name}</td>
+                    <td style={{ fontWeight: 600 }}>{m.rankCode ? `${m.rankCode} — ${m.rankName}` : m.job_rank_id}</td>
                     <td><Tag tone="neutral">{m.region}</Tag></td>
-                    <td>{m.industry_type || 'Standard'}</td>
                     <td style={{ fontWeight: 600, color: '#38bdf8' }}>
-                      ₱{Number((m as any).min_salary ?? m.min_monthly_rate ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                      ₱{Number(m.min_salary ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td style={{ fontWeight: 600, color: 'var(--color-muted)' }}>
+                      ₱{Number(m.mid_salary ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                     </td>
                     <td style={{ fontWeight: 600, color: '#4ade80' }}>
-                      ₱{Number((m as any).max_salary ?? m.max_monthly_rate ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+                      ₱{Number(m.max_salary ?? 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
                     </td>
                     <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button
@@ -205,12 +228,11 @@ export default function PayrollPoliciesAdmin() {
                         onClick={() => {
                           setEditingMatrixId(m.id);
                           setEditMatrixForm({
-                            gradeCode: (m as any).rankCode || m.grade_code || '',
-                            gradeName: (m as any).rankName || m.grade_name || '',
-                            minMonthlyRate: Number((m as any).min_salary ?? m.min_monthly_rate ?? 0),
-                            maxMonthlyRate: Number((m as any).max_salary ?? m.max_monthly_rate ?? 0),
+                            jobRankId: m.job_rank_id || '',
+                            minSalary: Number(m.min_salary ?? 0),
+                            midSalary: Number(m.mid_salary ?? 0),
+                            maxSalary: Number(m.max_salary ?? 0),
                             region: m.region,
-                            industryType: m.industry_type || 'General',
                           });
                         }}
                       >
@@ -218,7 +240,11 @@ export default function PayrollPoliciesAdmin() {
                       </button>{' '}
                       <button
                         className="btn btn-ghost btn-sm"
-                        onClick={() => deleteMatrixMutation.mutate(m.id)}
+                        onClick={() => {
+                          if (window.confirm('Delete this salary matrix row?')) {
+                            deleteMatrixMutation.mutate(m.id);
+                          }
+                        }}
                       >
                         Delete
                       </button>
@@ -352,80 +378,77 @@ export default function PayrollPoliciesAdmin() {
             <h3 style={{ margin: '0 0 16px 0', fontSize: '18px', fontWeight: 600 }}>
               Add Salary Grade Matrix
             </h3>
+            {createMatrixMutation.error && (
+              <div style={{ marginBottom: '12px' }}><ErrorNote error={createMatrixMutation.error} /></div>
+            )}
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '120px 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Grade Code</label>
-                  <input
-                    className="input"
-                    style={{ width: '100%' }}
-                    value={matrixForm.gradeCode}
-                    onChange={(e) => setMatrixForm({ ...matrixForm, gradeCode: e.target.value.toUpperCase() })}
-                    placeholder="e.g. SG-07"
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Grade Name</label>
-                  <input
-                    className="input"
-                    style={{ width: '100%' }}
-                    value={matrixForm.gradeName}
-                    onChange={(e) => setMatrixForm({ ...matrixForm, gradeName: e.target.value })}
-                    placeholder="e.g. Senior Specialist"
-                  />
-                </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Job Rank</label>
+                <select
+                  className="input"
+                  style={{ width: '100%' }}
+                  value={matrixForm.jobRankId}
+                  onChange={(e) => setMatrixForm({ ...matrixForm, jobRankId: e.target.value })}
+                >
+                  <option value="">Select Job Rank...</option>
+                  {(ranks || []).map((r) => (
+                    <option key={r.id} value={r.id}>{r.code} — {r.name} (Rank {r.rankNo})</option>
+                  ))}
+                </select>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Region</label>
-                  <select
-                    className="input"
-                    style={{ width: '100%' }}
-                    value={matrixForm.region}
-                    onChange={(e) => setMatrixForm({ ...matrixForm, region: e.target.value })}
-                  >
-                    <option value="NCR">NCR (Metro Manila)</option>
-                    <option value="Region III">Region III (Central Luzon)</option>
-                    <option value="Region IV-A">Region IV-A (CALABARZON)</option>
-                    <option value="Region VII">Region VII (Central Visayas)</option>
-                    <option value="Region XI">Region XI (Davao Region)</option>
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Industry Type</label>
-                  <input
-                    className="input"
-                    style={{ width: '100%' }}
-                    value={matrixForm.industryType}
-                    onChange={(e) => setMatrixForm({ ...matrixForm, industryType: e.target.value })}
-                    placeholder="e.g. Logistics / Tech"
-                  />
-                </div>
+              <div>
+                <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Region</label>
+                <select
+                  className="input"
+                  style={{ width: '100%' }}
+                  value={matrixForm.region}
+                  onChange={(e) => setMatrixForm({ ...matrixForm, region: e.target.value })}
+                >
+                  <option value="NCR">NCR (Metro Manila)</option>
+                  <option value="Region III">Region III (Central Luzon)</option>
+                  <option value="Region IV-A">Region IV-A (CALABARZON)</option>
+                  <option value="Region VII">Region VII (Central Visayas)</option>
+                  <option value="Region XI">Region XI (Davao Region)</option>
+                </select>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Min Monthly Rate (₱)</label>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Min Rate (₱)</label>
                   <input
                     type="number"
+                    min={0}
                     step="500"
                     className="input"
                     style={{ width: '100%' }}
-                    value={matrixForm.minMonthlyRate}
-                    onChange={(e) => setMatrixForm({ ...matrixForm, minMonthlyRate: parseFloat(e.target.value) || 0 })}
+                    value={matrixForm.minSalary}
+                    onChange={(e) => setMatrixForm({ ...matrixForm, minSalary: parseFloat(e.target.value) || 0 })}
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Max Monthly Rate (₱)</label>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Mid Rate (₱)</label>
                   <input
                     type="number"
+                    min={0}
                     step="500"
                     className="input"
                     style={{ width: '100%' }}
-                    value={matrixForm.maxMonthlyRate}
-                    onChange={(e) => setMatrixForm({ ...matrixForm, maxMonthlyRate: parseFloat(e.target.value) || 0 })}
+                    value={matrixForm.midSalary}
+                    onChange={(e) => setMatrixForm({ ...matrixForm, midSalary: parseFloat(e.target.value) || 0 })}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '15px', fontWeight: 600, marginBottom: '4px' }}>Max Rate (₱)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    step="500"
+                    className="input"
+                    style={{ width: '100%' }}
+                    value={matrixForm.maxSalary}
+                    onChange={(e) => setMatrixForm({ ...matrixForm, maxSalary: parseFloat(e.target.value) || 0 })}
                   />
                 </div>
               </div>
@@ -441,7 +464,7 @@ export default function PayrollPoliciesAdmin() {
               <button
                 className="btn btn-primary"
                 onClick={() => createMatrixMutation.mutate(matrixForm)}
-                disabled={createMatrixMutation.isPending || !matrixForm.gradeCode || !matrixForm.gradeName}
+                disabled={createMatrixMutation.isPending || !matrixForm.jobRankId}
               >
                 {createMatrixMutation.isPending ? 'Saving...' : 'Create Grade Matrix'}
               </button>

@@ -1,9 +1,12 @@
-import { Injectable, NotFoundException, BadRequestException, UnauthorizedException } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { Injectable, NotFoundException, BadRequestException, UnauthorizedException, ForbiddenException } from '@nestjs/common';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { jwtVerify, SignJWT } from 'jose';
 import { DbService, RequestContext } from '../db/db.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { calculatePhilippineAttendancePay } from './calculators/ph-overtime.calculator';
-import { hashPassword, verifyPassword } from '../common/crypto';
+import { hashPassword, verifyPasswordConstantTime } from '../common/crypto';
+import { config } from '../config/config';
+import { HR_ADMIN_ROLES, HR_AND_MANAGER_ROLES, isManagerOrHrOf, requireRoles } from '../common/roles';
 
 export interface ClockInOutDto {
   workDate?: string;
@@ -120,11 +123,107 @@ export interface BusinessTripDto {
 export interface MealVoucherDto {
   employeeId: string;
   mealType?: 'duty_meal' | 'overtime_meal' | 'banquet_meal';
+  issuedDate?: string;
+  validDate?: string;
 }
 
 @Injectable()
 export class AttendanceService {
+  private readonly kioskSecret = config.JWT_SECRET ? new TextEncoder().encode(config.JWT_SECRET) : null;
+
   constructor(private readonly db: DbService) {}
+
+  private todayManila(): string {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Manila',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  }
+
+  private async resolveKioskScope(
+    kioskToken?: string,
+    authHeader?: string,
+  ): Promise<{ orgId: string; branchId?: string | null }> {
+    if (!this.kioskSecret) {
+      throw new UnauthorizedException('Kiosk authentication unavailable');
+    }
+
+    if (kioskToken) {
+      try {
+        const { payload } = await jwtVerify(kioskToken.trim(), this.kioskSecret, {
+          issuer: 'hr-kiosk',
+          audience: 'hr-kiosk-terminal',
+          algorithms: ['HS256'],
+        });
+        if (typeof payload.orgId === 'string') {
+          return {
+            orgId: payload.orgId,
+            branchId: typeof payload.branchId === 'string' ? payload.branchId : null,
+          };
+        }
+      } catch {
+        // invalid kiosk token
+      }
+    }
+
+    if (authHeader?.startsWith('Bearer ')) {
+      try {
+        const { payload } = await jwtVerify(authHeader.slice(7), this.kioskSecret, {
+          issuer: 'hr-saas',
+          audience: 'hr-system',
+          algorithms: ['HS256'],
+        });
+        if (typeof payload.orgId === 'string' && Array.isArray(payload.roles)) {
+          const roles = payload.roles as string[];
+          if (roles.some((r) => HR_AND_MANAGER_ROLES.includes(r))) {
+            return { orgId: payload.orgId, branchId: null };
+          }
+        }
+      } catch {
+        // invalid bearer token
+      }
+    }
+
+    throw new UnauthorizedException('Valid kiosk device token or manager session required');
+  }
+
+  async issueKioskToken(ctx: RequestContext, branchId?: string) {
+    if (!this.kioskSecret) {
+      throw new BadRequestException('Native JWT secret is not configured');
+    }
+    return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES, 'Only HR or Managers can provision kiosk terminal links');
+      const orgId = (await client.query<{ org_id: string }>('SELECT app.current_org_id() AS org_id')).rows[0]?.org_id;
+      const token = await new SignJWT({
+        orgId,
+        branchId: branchId || null,
+        provisionedBy: ctx.employeeId,
+      })
+        .setProtectedHeader({ alg: 'HS256' })
+        .setSubject(`kiosk:${ctx.employeeId}`)
+        .setIssuer('hr-kiosk')
+        .setAudience('hr-kiosk-terminal')
+        .setIssuedAt()
+        .setExpirationTime('30d')
+        .sign(this.kioskSecret!);
+
+      return { token };
+    });
+  }
+
+  async kioskInfo(kioskToken?: string, authHeader?: string) {
+    const scope = await this.resolveKioskScope(kioskToken, authHeader);
+    return this.db.withSystemContext(randomUUID(), async (client) => {
+      await client.query(`SELECT set_config('app.is_superadmin', 'true', true)`);
+      const branchesRes = await client.query(
+        `SELECT id, code, name, region FROM branch WHERE org_id = $1 ORDER BY code ASC`,
+        [scope.orgId],
+      );
+      return { orgId: scope.orgId, branchId: scope.branchId ?? null, branches: branchesRes.rows };
+    });
+  }
 
   // ---------------------------------------------------------------------------
   // 1. Terminal Kiosk Passcode (PIN) Enrollment & Clocking
@@ -134,13 +233,14 @@ export class AttendanceService {
    * HR enrolls or updates an employee's kiosk passcode / PIN
    */
   async enrollKioskPin(ctx: RequestContext, dto: EnrollPinDto) {
-    if (!dto.pin || dto.pin.trim().length < 4 || dto.pin.trim().length > 8) {
-      throw new BadRequestException('Passcode PIN must be between 4 and 8 digits');
+    if (!dto.pin || !/^\d{4,8}$/.test(dto.pin.trim())) {
+      throw new BadRequestException('Passcode PIN must be 4 to 8 numeric digits');
     }
     const cleanPin = dto.pin.trim();
-    const pinHash = hashPassword(cleanPin);
+    const pinHash = await hashPassword(cleanPin);
 
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES, 'Only HR Administrators can enroll or reset kiosk PINs');
       const res = await client.query(
         `INSERT INTO app.terminal_credential (
            org_id, employee_id, kiosk_pin_hash, is_active, enrolled_by, enrolled_at, updated_at
@@ -162,6 +262,7 @@ export class AttendanceService {
    */
   async listTerminalEnrollments(ctx: RequestContext) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `SELECT e.id AS "employeeId",
                 e.employee_no AS "employeeNo",
@@ -186,7 +287,8 @@ export class AttendanceService {
   /**
    * Kiosk Punch (Emp No + Passcode) on tablet/terminal
    */
-  async kioskPunch(dto: KioskPunchDto) {
+  async kioskPunch(dto: KioskPunchDto, kioskToken?: string, authHeader?: string) {
+    const scope = await this.resolveKioskScope(kioskToken, authHeader);
     const cleanEmpNo = (dto.employeeNo || dto.employeeNumber || '').trim().toUpperCase();
     const cleanPin = (dto.pin || '').trim();
 
@@ -196,35 +298,30 @@ export class AttendanceService {
 
     const requestId = randomUUID();
     return this.db.withSystemContext(requestId, async (client) => {
-      // Find employee by employee_no using SECURITY DEFINER lookup
+      // Tenant-scoped SECURITY DEFINER lookup (prevents cross-tenant collisions & enumeration)
       const empRes = await client.query(
         `SELECT employee_id AS id, org_id, employee_no, first_name, last_name,
                 kiosk_pin_hash, is_active AS "isPinActive"
-           FROM app.lookup_kiosk_credential($1)`,
-        [cleanEmpNo],
+           FROM app.lookup_kiosk_credential_for_org($1, $2)`,
+        [scope.orgId, cleanEmpNo],
       );
 
-      if (empRes.rows.length === 0) {
-        throw new NotFoundException(`Employee '${cleanEmpNo}' not found or no kiosk passcode enrolled`);
-      }
-
       const emp = empRes.rows[0];
-      if (!emp.kiosk_pin_hash || !emp.isPinActive) {
-        throw new BadRequestException(`Employee has not been enrolled with a kiosk passcode yet`);
+      const valid = await verifyPasswordConstantTime(
+        cleanPin,
+        emp?.isPinActive ? emp.kiosk_pin_hash : null,
+      );
+      if (!emp || !emp.kiosk_pin_hash || !emp.isPinActive || !valid) {
+        throw new UnauthorizedException('Invalid employee number or passcode PIN');
       }
 
-      // Verify passcode
-      const valid = verifyPassword(cleanPin, emp.kiosk_pin_hash);
-      if (!valid) {
-        throw new UnauthorizedException('Incorrect passcode PIN');
-      }
-
-      // Set local tenant context for RLS
-      await client.query(`SELECT set_config('app.current_org_id', $1, true)`, [emp.org_id]);
+      // Set local employee context for RLS (app.current_org_id() derives from employee_id)
       await client.query(`SELECT set_config('app.current_employee_id', $1, true)`, [emp.id]);
 
       const now = new Date();
-      const today = dto.workDate || now.toISOString().slice(0, 10);
+      // Server-derived current date in Asia/Manila (never trust client workDate on kiosk)
+      const today = this.todayManila();
+      const targetBranchId = scope.branchId ?? dto.branchId ?? null;
 
       // Check today's attendance record
       const existing = await client.query(
@@ -236,19 +333,17 @@ export class AttendanceService {
       let record: any;
 
       if (!existing.rows[0]) {
-        // Clock In
         const insertRes = await client.query(
           `INSERT INTO attendance_record (
              org_id, employee_id, branch_id, work_date, clock_in,
              punch_source, status
            ) VALUES ($1, $2, $3, $4, $5, 'kiosk', 'submitted')
            RETURNING *`,
-          [emp.org_id, emp.id, dto.branchId || null, today, now],
+          [emp.org_id, emp.id, targetBranchId, today, now],
         );
         record = insertRes.rows[0];
         action = 'clock_in';
       } else {
-        // Clock Out
         const rec = existing.rows[0];
         const clockInTime = new Date(rec.clock_in);
         const hoursWorked = Math.max(
@@ -265,19 +360,19 @@ export class AttendanceService {
                   regular_hours = $3,
                   regular_ot_hours = $4,
                   updated_at = now()
-            WHERE id = $5
+            WHERE id = $5 AND status = 'submitted'
             RETURNING *`,
           [now, hoursWorked, regularHours, regularOt, rec.id],
         );
+        if (!updateRes.rows[0]) {
+          throw new BadRequestException('Attendance record for today is already locked/approved');
+        }
         record = updateRes.rows[0];
         action = 'clock_out';
       }
 
-      // Update terminal last_punch_at
-      await client.query(
-        `UPDATE app.terminal_credential SET last_punch_at = $1 WHERE employee_id = $2`,
-        [now, emp.id],
-      );
+      // Update terminal last_punch_at via SECURITY DEFINER helper
+      await client.query(`SELECT app.touch_terminal_punch($1)`, [emp.id]);
 
       return {
         success: true,
@@ -389,7 +484,28 @@ export class AttendanceService {
   }
 
   async recordManualDtr(ctx: RequestContext, dto: ManualDtrDto) {
+    for (const [k, v] of [
+      ['totalHoursWorked', dto.totalHoursWorked],
+      ['regularHours', dto.regularHours],
+      ['tardinessMinutes', dto.tardinessMinutes],
+      ['undertimeMinutes', dto.undertimeMinutes],
+      ['regularOtHours', dto.regularOtHours],
+      ['restDayOtHours', dto.restDayOtHours],
+      ['holidayOtHours', dto.holidayOtHours],
+      ['nightDiffHours', dto.nightDiffHours],
+    ] as const) {
+      if (v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0)) {
+        throw new BadRequestException(`${k} must be a non-negative number`);
+      }
+    }
     return this.db.withContext(ctx, async (client) => {
+      const scope = await isManagerOrHrOf(client, ctx, dto.employeeId);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can record manual DTR entries');
+      }
+      if (!scope.isHr && dto.employeeId === ctx.employeeId) {
+        throw new ForbiddenException('You cannot create pre-approved manual DTR for yourself');
+      }
       const totalHours = dto.totalHoursWorked ?? (dto.regularHours ?? 8.0) + (dto.regularOtHours ?? 0);
       const regularHours = dto.regularHours ?? Math.min(8.0, totalHours);
 
@@ -450,6 +566,18 @@ export class AttendanceService {
 
   async approveDtr(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      const existing = await client.query<{ employee_id: string }>(
+        `SELECT employee_id FROM attendance_record WHERE id = $1 AND org_id = app.current_org_id()`,
+        [id],
+      );
+      if (!existing.rows[0]) throw new NotFoundException('DTR record not found');
+      const scope = await isManagerOrHrOf(client, ctx, existing.rows[0].employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can approve DTR records');
+      }
+      if (!scope.isHr && existing.rows[0].employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve your own DTR record');
+      }
       const res = await client.query(
         `UPDATE attendance_record
             SET status = 'approved',
@@ -481,6 +609,7 @@ export class AttendanceService {
 
   async createShift(ctx: RequestContext, dto: CreateShiftDto) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO attendance_shift (
            org_id, code, name, start_time, end_time, break_minutes, grace_period_mins,
@@ -505,10 +634,24 @@ export class AttendanceService {
   }
 
   async batchAssignRoster(ctx: RequestContext, dto: RosterAssignDto) {
+    if (!dto.startDate || !dto.endDate || dto.startDate > dto.endDate) {
+      throw new BadRequestException('Invalid roster date range');
+    }
+    const start = new Date(dto.startDate);
+    const end = new Date(dto.endDate);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+      throw new BadRequestException('Invalid roster start or end date');
+    }
+    const spanDays = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    if (spanDays > 90) {
+      throw new BadRequestException('Batch roster span cannot exceed 90 days');
+    }
+    if (!Array.isArray(dto.employeeIds) || dto.employeeIds.length === 0 || dto.employeeIds.length > 500) {
+      throw new BadRequestException('employeeIds must contain between 1 and 500 employees');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES);
       const restDays = dto.restDaysOfWeek || [0]; // default Sunday
-      const start = new Date(dto.startDate);
-      const end = new Date(dto.endDate);
       let count = 0;
 
       for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
@@ -602,6 +745,18 @@ export class AttendanceService {
 
   async approveShiftSwap(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      const existing = await client.query<{ requester_employee_id: string }>(
+        `SELECT requester_employee_id FROM shift_swap_request WHERE id = $1 AND org_id = app.current_org_id()`,
+        [id],
+      );
+      if (!existing.rows[0]) throw new NotFoundException('Shift swap not found');
+      const scope = await isManagerOrHrOf(client, ctx, existing.rows[0].requester_employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can approve shift swaps');
+      }
+      if (!scope.isHr && existing.rows[0].requester_employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve your own shift swap request');
+      }
       const res = await client.query(
         `UPDATE shift_swap_request
             SET status = 'approved',
@@ -618,7 +773,17 @@ export class AttendanceService {
   }
 
   async awardCompOff(ctx: RequestContext, dto: CompOffAwardDto) {
+    if (!Number.isFinite(Number(dto.earnedHours)) || Number(dto.earnedHours) <= 0) {
+      throw new BadRequestException('earnedHours must be a positive number');
+    }
     return this.db.withContext(ctx, async (client) => {
+      const scope = await isManagerOrHrOf(client, ctx, dto.employeeId);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can award comp-off');
+      }
+      if (!scope.isHr && dto.employeeId === ctx.employeeId) {
+        throw new ForbiddenException('You cannot award comp-off to yourself');
+      }
       const earned = new Date(dto.earnedDate);
       const expiry = new Date(earned);
       expiry.setMonth(expiry.getMonth() + (dto.expiryMonths || 6)); // Default 6 months valid
@@ -645,6 +810,12 @@ export class AttendanceService {
   async listCompOffBalances(ctx: RequestContext, employeeId?: string) {
     return this.db.withContext(ctx, async (client) => {
       const targetEmp = employeeId || ctx.employeeId;
+      if (targetEmp !== ctx.employeeId) {
+        const scope = await isManagerOrHrOf(client, ctx, targetEmp);
+        if (!scope.isHr && !scope.isDirectManager) {
+          throw new ForbiddenException('Not permitted to view comp-off ledger for this employee');
+        }
+      }
       const res = await client.query(
         `SELECT COALESCE(SUM(remaining_hours), 0.00)::numeric(6, 2) AS "totalRemainingHours",
                 jsonb_agg(co ORDER BY co.earned_date DESC) AS "ledger"
@@ -664,6 +835,13 @@ export class AttendanceService {
   // ---------------------------------------------------------------------------
 
   async requestTimesheetAdjustment(ctx: RequestContext, dto: TimesheetAdjustmentDto) {
+    if (dto.requestedClockIn && dto.requestedClockOut) {
+      const inTime = new Date(dto.requestedClockIn);
+      const outTime = new Date(dto.requestedClockOut);
+      if (Number.isNaN(inTime.getTime()) || Number.isNaN(outTime.getTime()) || outTime <= inTime) {
+        throw new BadRequestException('Requested clock out must be after requested clock in');
+      }
+    }
     return this.db.withContext(ctx, async (client) => {
       const res = await client.query(
         `INSERT INTO timesheet_adjustment_request (
@@ -700,33 +878,45 @@ export class AttendanceService {
   async approveTimesheetAdjustment(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
       const reqRes = await client.query(
-        `SELECT * FROM timesheet_adjustment_request WHERE id = $1 AND org_id = app.current_org_id()`,
+        `SELECT * FROM timesheet_adjustment_request WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
         [id],
       );
       if (reqRes.rowCount === 0) throw new NotFoundException('Adjustment request not found');
       const adj = reqRes.rows[0];
+      const scope = await isManagerOrHrOf(client, ctx, adj.employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can approve timesheet adjustments');
+      }
+      if (!scope.isHr && adj.employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve your own timesheet adjustment');
+      }
 
       // Update attendance record with requested times
       if (adj.requested_clock_in && adj.requested_clock_out) {
         const inTime = new Date(adj.requested_clock_in);
         const outTime = new Date(adj.requested_clock_out);
-        const hours = Math.round(((outTime.getTime() - inTime.getTime()) / (1000 * 60 * 60)) * 100) / 100;
+        if (outTime <= inTime) {
+          throw new BadRequestException('Adjustment clock out must be after clock in');
+        }
+        const hours = Math.max(0, Math.round(((outTime.getTime() - inTime.getTime()) / (1000 * 60 * 60)) * 100) / 100);
+        const regHours = Math.min(8.0, hours);
+        const otHours = Math.max(0, Math.round((hours - 8.0) * 100) / 100);
 
         await client.query(
           `INSERT INTO attendance_record (
              org_id, employee_id, work_date, clock_in, clock_out,
              total_hours_worked, regular_hours, regular_ot_hours, status, notes
            ) VALUES (
-             app.current_org_id(), $1, $2, $3, $4, $5, 8.0, $6, 'approved', 'Adjustment applied'
+             app.current_org_id(), $1, $2, $3, $4, $5, $6, $7, 'approved', 'Adjustment applied'
            ) ON CONFLICT (employee_id, work_date) DO UPDATE SET
              clock_in = EXCLUDED.clock_in,
              clock_out = EXCLUDED.clock_out,
              total_hours_worked = EXCLUDED.total_hours_worked,
-             regular_hours = 8.0,
+             regular_hours = EXCLUDED.regular_hours,
              regular_ot_hours = EXCLUDED.regular_ot_hours,
              tardiness_minutes = 0,
              status = 'approved'`,
-          [adj.employee_id, adj.work_date, inTime, outTime, hours, Math.max(0, hours - 8.0)],
+          [adj.employee_id, adj.work_date, inTime, outTime, hours, regHours, otHours],
         );
       }
 
@@ -746,6 +936,7 @@ export class AttendanceService {
 
   async getTardinessInfractionsSummary(ctx: RequestContext, monthStr: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_AND_MANAGER_ROLES);
       const res = await client.query(
         `SELECT e.id AS "employeeId",
                 e.employee_no AS "employeeNo",
@@ -772,7 +963,8 @@ export class AttendanceService {
 
   async issueDisciplinaryMemo(ctx: RequestContext, dto: DisciplinaryMemoDto) {
     return this.db.withContext(ctx, async (client) => {
-      const memoNum = `NTE-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      await requireRoles(client, ctx, HR_ADMIN_ROLES, 'Only HR Administrators can issue disciplinary NTE memos');
+      const memoNum = `NTE-${new Date().getFullYear()}-${randomBytes(3).toString('hex').toUpperCase()}`;
 
       const res = await client.query(
         `INSERT INTO disciplinary_memo (
@@ -833,6 +1025,15 @@ export class AttendanceService {
   // ---------------------------------------------------------------------------
 
   async applyBusinessTrip(ctx: RequestContext, dto: BusinessTripDto) {
+    if (!dto.destination?.trim() || !dto.purpose?.trim()) {
+      throw new BadRequestException('Destination and purpose are required');
+    }
+    if (!dto.startDate || !dto.endDate || dto.startDate > dto.endDate) {
+      throw new BadRequestException('Start date must be on or before end date');
+    }
+    if (dto.perDiemAmount !== undefined && (!Number.isFinite(Number(dto.perDiemAmount)) || Number(dto.perDiemAmount) < 0)) {
+      throw new BadRequestException('perDiemAmount must be a non-negative number');
+    }
     return this.db.withContext(ctx, async (client) => {
       const res = await client.query(
         `INSERT INTO business_trip_request (
@@ -869,6 +1070,18 @@ export class AttendanceService {
 
   async approveBusinessTrip(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
+      const existing = await client.query<{ employee_id: string }>(
+        `SELECT employee_id FROM business_trip_request WHERE id = $1 AND org_id = app.current_org_id()`,
+        [id],
+      );
+      if (!existing.rows[0]) throw new NotFoundException('Business trip not found');
+      const scope = await isManagerOrHrOf(client, ctx, existing.rows[0].employee_id);
+      if (!scope.isHr && !scope.isDirectManager) {
+        throw new ForbiddenException('Only a direct supervisor or HR can approve business trips');
+      }
+      if (!scope.isHr && existing.rows[0].employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve your own business trip');
+      }
       const res = await client.query(
         `UPDATE business_trip_request
             SET status = 'approved', approved_by = $1, approved_at = now(), updated_at = now()
@@ -886,14 +1099,19 @@ export class AttendanceService {
   // ---------------------------------------------------------------------------
 
   async issueMealVoucher(ctx: RequestContext, dto: MealVoucherDto) {
+    const validDate = dto.issuedDate || dto.validDate || null;
+    if (validDate && !/^\d{4}-\d{2}-\d{2}$/.test(validDate)) {
+      throw new BadRequestException('issuedDate/validDate must be YYYY-MM-DD');
+    }
     return this.db.withContext(ctx, async (client) => {
-      const code = `MEAL-${Math.floor(100000 + Math.random() * 900000)}`;
+      await requireRoles(client, ctx, HR_ADMIN_ROLES, 'Only HR Administrators can issue meal vouchers');
+      const code = `MEAL-${randomBytes(5).toString('hex').toUpperCase()}`;
       const res = await client.query(
         `INSERT INTO meal_voucher_log (
-           org_id, employee_id, voucher_code, meal_type, status
-         ) VALUES (app.current_org_id(), $1, $2, $3, 'issued')
+           org_id, employee_id, voucher_code, meal_type, issued_date, status
+         ) VALUES (app.current_org_id(), $1, $2, $3, COALESCE($4::date, CURRENT_DATE), 'issued')
          RETURNING *`,
-        [dto.employeeId, code, dto.mealType || 'duty_meal'],
+        [dto.employeeId, code, dto.mealType || 'duty_meal', validDate],
       );
       return res.rows[0];
     });
@@ -916,6 +1134,14 @@ export class AttendanceService {
 
   async redeemMealVoucher(ctx: RequestContext, voucherCode: string) {
     return this.db.withContext(ctx, async (client) => {
+      const existing = await client.query<{ employee_id: string; status: string }>(
+        `SELECT employee_id, status FROM meal_voucher_log WHERE voucher_code = $1 AND org_id = app.current_org_id()`,
+        [voucherCode.trim().toUpperCase()],
+      );
+      if (!existing.rows[0]) throw new BadRequestException('Invalid voucher code');
+      if (existing.rows[0].employee_id !== ctx.employeeId) {
+        await requireRoles(client, ctx, HR_ADMIN_ROLES, 'You can only redeem your own meal voucher');
+      }
       const res = await client.query(
         `UPDATE meal_voucher_log
             SET status = 'redeemed', redeemed_at = now()
@@ -948,6 +1174,7 @@ export class AttendanceService {
 
   async createHoliday(ctx: RequestContext, dto: CreateHolidayDto) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES, 'Only HR Administrators can create statutory holidays');
       const year = new Date(dto.holidayDate).getFullYear();
       const res = await client.query(
         `INSERT INTO holiday_calendar (

@@ -8,7 +8,7 @@ import { SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { DbService } from '../db/db.service';
 import { config } from '../config/config';
-import { hashPassword, verifyPassword } from '../common/crypto';
+import { hashPassword, verifyPasswordConstantTime } from '../common/crypto';
 import { logger } from '../common/logger';
 
 export interface CreateTenantDto {
@@ -37,8 +37,12 @@ export interface CreateTenantDto {
 
 @Injectable()
 export class SuperadminService {
-  private readonly superadminSecret = new TextEncoder().encode(config.SUPERADMIN_SECRET);
-  private readonly userSecret = new TextEncoder().encode(config.JWT_SECRET);
+  private readonly superadminSecret = config.SUPERADMIN_SECRET
+    ? new TextEncoder().encode(config.SUPERADMIN_SECRET)
+    : null;
+  private readonly userSecret = config.JWT_SECRET
+    ? new TextEncoder().encode(config.JWT_SECRET)
+    : null;
 
   constructor(private readonly db: DbService) {}
 
@@ -60,6 +64,9 @@ export class SuperadminService {
     user: { id: string; email: string; fullName: string };
     superadmin: { id: string; email: string; fullName: string };
   }> {
+    if (!this.superadminSecret) {
+      throw new UnauthorizedException('Superadmin authentication is disabled');
+    }
     const trimmedEmail = email.trim().toLowerCase();
     const requestId = randomUUID();
 
@@ -72,15 +79,15 @@ export class SuperadminService {
         is_active: boolean;
       }>(
         `SELECT id, email, password_hash, full_name, is_active
-           FROM app.platform_superadmin
-          WHERE email = $1`,
+           FROM app.lookup_superadmin_for_auth($1)`,
         [trimmedEmail],
       );
       return res.rows[0] ?? null;
     });
 
-    if (!record || !record.is_active || !verifyPassword(pass, record.password_hash)) {
-      logger.warn({ email: trimmedEmail }, 'superadmin login rejected');
+    const validPass = await verifyPasswordConstantTime(pass, record?.password_hash);
+    if (!record || !record.is_active || !validPass) {
+      logger.warn({ reason: record ? 'invalid_credentials' : 'not_found' }, 'superadmin login rejected');
       throw new UnauthorizedException('Invalid superadmin credentials');
     }
 
@@ -249,7 +256,7 @@ export class SuperadminService {
         const employeeId = empRes.rows[0].id;
 
         // 5. Create Native Credentials
-        const passwordHash = hashPassword(dto.adminPassword);
+        const passwordHash = await hashPassword(dto.adminPassword);
         await client.query(
           `INSERT INTO app.user_credential (
              employee_id, org_id, email, password_hash, is_verified, must_change_password
@@ -329,7 +336,7 @@ export class SuperadminService {
               `Admin email "${dto.adminEmail.trim()}" is already registered in the platform. Please use a unique administrator email.`,
             );
           }
-          throw new BadRequestException(`Duplicate entry conflict: ${err.detail || err.message}`);
+          throw new BadRequestException('A record with this unique identifier already exists.');
         }
         throw err;
       }
@@ -431,7 +438,11 @@ export class SuperadminService {
   /**
    * Updates employee seat limits & plan tier
    */
-  async updateLimits(tenantId: string, limits: { maxEmployees?: number; planTier?: string }, superadminEmail: string): Promise<any> {
+  async updateLimits(
+    tenantId: string,
+    limits: { maxEmployees?: number | undefined; planTier?: string | undefined },
+    superadminEmail: string,
+  ): Promise<any> {
     return this.withSuperadminContext(randomUUID(), async (client) => {
       const res = await client.query(
         `UPDATE organization
@@ -457,14 +468,23 @@ export class SuperadminService {
    * Generates a temporary impersonation token for customer support & troubleshooting
    */
   async impersonateTenant(tenantId: string, superadminEmail: string): Promise<{ token: string; targetUser: any; employee: any; organization: any }> {
+    if (!this.userSecret) {
+      throw new UnauthorizedException('Tenant JWT signing is not configured');
+    }
     return this.withSuperadminContext(randomUUID(), async (client) => {
-      // Find the primary HR admin of this tenant
+      // Prioritize an active HR Admin of this tenant before falling back to earliest employee
       const res = await client.query(
         `SELECT e.id, e.work_email, e.first_name, e.last_name, o.name AS org_name
            FROM employee e
            JOIN organization o ON o.id = e.org_id
-          WHERE e.org_id = $1 AND e.deleted_at IS NULL
-          ORDER BY e.created_at ASC
+           LEFT JOIN role_assignment ra ON ra.employee_id = e.id
+             AND ra.org_id = e.org_id
+             AND ra.effective_from <= CURRENT_DATE
+             AND (ra.effective_to IS NULL OR CURRENT_DATE < ra.effective_to)
+           LEFT JOIN app_role r ON r.id = ra.role_id
+          WHERE e.org_id = $1 AND e.deleted_at IS NULL AND e.status <> 'separated'
+          ORDER BY (CASE WHEN r.code = 'hr_admin' OR r.is_security_admin THEN 0 ELSE 1 END) ASC,
+                   e.created_at ASC
           LIMIT 1`,
         [tenantId],
       );
@@ -483,7 +503,7 @@ export class SuperadminService {
         .setAudience('hr-system')
         .setIssuedAt()
         .setExpirationTime('1h')
-        .sign(this.userSecret);
+        .sign(this.userSecret!);
 
       await client.query(
         `INSERT INTO app.superadmin_audit_log (superadmin_email, action, target_org_id, details)

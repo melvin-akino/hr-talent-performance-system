@@ -136,17 +136,28 @@ export default function Reports() {
     enabled: activeReport === 'evaluations',
   });
 
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
   const downloadCsv = async (endpoint: string, filename: string, params: Record<string, string>) => {
-    const q = new URLSearchParams();
-    for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
-    const csv = await api<string>(`/reports/${endpoint}?${q}`, { raw: true });
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    setDownloadError(null);
+    let url: string | null = null;
+    try {
+      const q = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) if (v) q.set(k, v);
+      const csv = await api<string>(`/reports/${endpoint}?${q}`, { raw: true });
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err: any) {
+      setDownloadError(err?.message || 'Unable to export CSV.');
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+    }
   };
 
   const hasPayroll = me.data?.features?.feature_ph_payroll ?? true;
@@ -163,6 +174,8 @@ export default function Reports() {
           </span>
         }
       />
+
+      <ErrorNote error={downloadError} />
 
       {/* Report Category Navigation Bar */}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
@@ -248,7 +261,6 @@ export default function Reports() {
                   ))}
                 </select>
               </Field>
-
               {options.data?.branches && options.data.branches.length > 0 && (
                 <Field label="Branch / Entity">
                   <select className={inputClass} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
@@ -386,6 +398,7 @@ export default function Reports() {
           )}
 
           {statutory.isLoading && <Spinner label="Loading statutory contributions..." />}
+          {statutory.error && <ErrorNote error={statutory.error} />}
 
           {statutory.data && (
             <Card kicker="Agency Breakdown" title="Statutory Remittances per Cutoff">
@@ -448,7 +461,6 @@ export default function Reports() {
                   ))}
                 </select>
               </Field>
-
               {options.data?.branches && options.data.branches.length > 0 && (
                 <Field label="Branch / Subsidiary">
                   <select className={inputClass} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
@@ -496,6 +508,7 @@ export default function Reports() {
           )}
 
           {payrollReg.isLoading && <Spinner label="Loading payroll register..." />}
+          {payrollReg.error && <ErrorNote error={payrollReg.error} />}
 
           {payrollReg.data && (
             <Card kicker="Master Register" title={`Detailed Register (${payrollReg.data.rows.length} items)`}>
@@ -555,6 +568,16 @@ export default function Reports() {
                   ))}
                 </select>
               </Field>
+              {options.data?.branches && options.data.branches.length > 0 && (
+                <Field label="Branch / Entity">
+                  <select className={inputClass} value={branchId} onChange={(e) => setBranchId(e.target.value)}>
+                    <option value="">All Branches</option>
+                    {options.data.branches.map((b) => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </div>
             <div style={{ marginTop: 14 }}>
               <Btn
@@ -591,6 +614,7 @@ export default function Reports() {
           )}
 
           {attendance.isLoading && <Spinner label="Loading attendance metrics..." />}
+          {attendance.error && <ErrorNote error={attendance.error} />}
 
           {attendance.data && (
             <Card kicker="Timesheet Summary" title="Overtime & Tardiness by Employee">
@@ -694,6 +718,7 @@ export default function Reports() {
           )}
 
           {leaves.isLoading && <Spinner label="Loading leave balances..." />}
+          {leaves.error && <ErrorNote error={leaves.error} />}
 
           {leaves.data && (
             <Card kicker="Allocations" title="Employee Leave Balances & SIL Value">
@@ -764,6 +789,7 @@ export default function Reports() {
           </Card>
 
           {performanceCurve.isLoading && <Spinner label="Loading distribution..." />}
+          {performanceCurve.error && <ErrorNote error={performanceCurve.error} />}
 
           {performanceCurve.data && (
             <Card kicker="Bell Curve Breakdown" title="Performance Rating Bands Across Units">
@@ -843,6 +869,7 @@ export default function Reports() {
           </Card>
 
           {evaluations.isLoading && <Spinner label="Loading events..." />}
+          {evaluations.error && <ErrorNote error={evaluations.error} />}
 
           {evaluations.data && evaluations.data.rows.length === 0 && (
             <EmptyState title="No evaluation events found">

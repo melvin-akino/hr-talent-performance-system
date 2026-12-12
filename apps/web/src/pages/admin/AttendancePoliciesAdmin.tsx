@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
 import { Card, Tag } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
 
 interface AttendanceShift {
   id: string;
@@ -88,6 +89,8 @@ export default function AttendancePoliciesAdmin() {
         </button>
       </div>
 
+      <ErrorNote error={createShiftMutation.error || updateShiftMutation.error || deleteShiftMutation.error} />
+
       <Card title="Configured Work Shifts & Grace Periods">
         <div style={{ overflowX: 'auto' }}>
           <table className="table" style={{ width: '100%', fontSize: '14.5px' }}>
@@ -126,13 +129,19 @@ export default function AttendancePoliciesAdmin() {
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button
                       className="btn btn-ghost btn-sm"
+                      disabled={updateShiftMutation.isPending || deleteShiftMutation.isPending}
                       onClick={() => updateShiftMutation.mutate({ id: s.id, data: { isActive: !s.is_active } })}
                     >
                       {s.is_active ? 'Deactivate' : 'Activate'}
                     </button>
                     <button
                       className="btn btn-ghost btn-sm"
-                      onClick={() => deleteShiftMutation.mutate(s.id)}
+                      disabled={updateShiftMutation.isPending || deleteShiftMutation.isPending}
+                      onClick={() => {
+                        if (window.confirm(`Delete work shift "${s.name}" (${s.code})?`)) {
+                          deleteShiftMutation.mutate(s.id);
+                        }
+                      }}
                     >
                       Delete
                     </button>

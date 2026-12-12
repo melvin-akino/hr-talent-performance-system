@@ -1,7 +1,9 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ForbiddenException, ConflictException } from '@nestjs/common';
 import { PoolClient } from 'pg';
 import { DbService, RequestContext } from '../db/db.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { escapeCsvCell, toCsv } from '../common/csv';
+import { HR_ADMIN_ROLES, requireRoles } from '../common/roles';
 import {
   calculateSssContribution,
   apportionSssQuindena,
@@ -150,6 +152,7 @@ export class PayrollService {
    */
   async createBranch(ctx: RequestContext, dto: CreateBranchDto) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO branch (
            org_id, code, name, region, address, bir_rdo_code, sss_branch_code,
@@ -177,6 +180,7 @@ export class PayrollService {
    */
   async listCompensation(ctx: RequestContext, branchId?: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const params: any[] = [];
       let branchFilter = '';
       if (branchId) {
@@ -229,6 +233,9 @@ export class PayrollService {
    */
   async getCompensation(ctx: RequestContext, employeeId: string) {
     return this.db.withContext(ctx, async (client) => {
+      if (employeeId !== ctx.employeeId) {
+        await requireRoles(client, ctx, HR_ADMIN_ROLES);
+      }
       const res = await client.query(
         `SELECT c.*, e.employee_no, e.first_name, e.last_name
            FROM employee e
@@ -247,7 +254,22 @@ export class PayrollService {
    * Upsert compensation profile
    */
   async upsertCompensation(ctx: RequestContext, employeeId: string, dto: UpsertCompensationDto) {
+    for (const [k, v] of [
+      ['monthlyRate', dto.monthlyRate],
+      ['dailyRate', dto.dailyRate],
+      ['hourlyRate', dto.hourlyRate],
+      ['riceSubsidy', dto.riceSubsidy],
+      ['clothingAllowance', dto.clothingAllowance],
+      ['laundryAllowance', dto.laundryAllowance],
+      ['medicalAllowance', dto.medicalAllowance],
+      ['taxableAllowance', dto.taxableAllowance],
+    ] as const) {
+      if (v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0)) {
+        throw new BadRequestException(`${k} must be a non-negative number`);
+      }
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       // Validate employee belongs to organization
       const empRes = await client.query(
         `SELECT id FROM employee WHERE id = $1 AND org_id = app.current_org_id()`,
@@ -329,6 +351,7 @@ export class PayrollService {
    */
   async listPayrollRuns(ctx: RequestContext, branchId?: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const params: any[] = [];
       let branchFilter = '';
       if (branchId) {
@@ -369,6 +392,7 @@ export class PayrollService {
    */
   async getPayrollRun(ctx: RequestContext, runId: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const runRes = await client.query(
         `SELECT r.*, b.name AS branch_name,
                 comp.first_name || ' ' || comp.last_name AS computed_by_name,
@@ -411,7 +435,11 @@ export class PayrollService {
    * Batch Compute Payroll Run
    */
   async computePayrollRun(ctx: RequestContext, dto: ComputePayrollRunDto) {
+    if (!dto.periodStart || !dto.periodEnd || dto.periodStart > dto.periodEnd) {
+      throw new BadRequestException('Invalid payroll cutoff period');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       // 1. Fetch eligible employees with active compensation
       const params: any[] = [];
       let branchFilter = '';
@@ -543,6 +571,37 @@ export class PayrollService {
           absencesUnpaid += Math.round(Number(leaveRes.rows[0].unpaidDays) * dailyRate * 100) / 100;
         }
 
+        // Custom Recurring & One-off Items (loaded BEFORE grossPay & tax so allowances count properly)
+        const entryRes = await client.query(
+          `SELECT entry_type, amount, is_taxable, frequency
+             FROM payroll_entry_item
+            WHERE org_id = app.current_org_id()
+              AND employee_id = $1
+              AND is_active = TRUE
+              AND effective_from <= $2::date
+              AND (effective_to IS NULL OR effective_to >= $2::date)`,
+          [emp.employee_id, dto.periodEnd],
+        );
+        let otherDeductions = 0.0;
+        for (const e of entryRes.rows) {
+          const freq = String(e.frequency || 'every_cutoff');
+          if (freq === 'first_cutoff_only' && dto.runType !== 'quindena_1') continue;
+          if (freq === 'second_cutoff_only' && dto.runType !== 'quindena_2') continue;
+          const amt = Math.max(0, Number(e.amount) || 0);
+          if (e.entry_type === 'deduction') {
+            otherDeductions += amt;
+          } else if (e.entry_type === 'allowance') {
+            if (e.is_taxable) {
+              taxableAllowances += amt;
+            } else {
+              deMinimisAllowances += amt;
+            }
+          }
+        }
+        otherDeductions = Math.round(otherDeductions * 100) / 100;
+        deMinimisAllowances = Math.round(deMinimisAllowances * 100) / 100;
+        taxableAllowances = Math.round(taxableAllowances * 100) / 100;
+
         const grossPay = Math.round(
           (basicPay +
             overtimePay +
@@ -620,34 +679,11 @@ export class PayrollService {
         );
         let loansDeductions = 0.0;
         for (const l of loanRes.rows) {
-          loansDeductions += Math.min(Number(l.remaining_balance), Number(l.amortization_per_cutoff));
+          const bal = Math.max(0, Number(l.remaining_balance) || 0);
+          const amort = Math.max(0, Number(l.amortization_per_cutoff) || 0);
+          loansDeductions += Math.min(bal, amort);
         }
         loansDeductions = Math.round(loansDeductions * 100) / 100;
-
-        // Custom Deductions & Extra Allowances
-        const entryRes = await client.query(
-          `SELECT entry_type, amount, is_taxable
-             FROM payroll_entry_item
-            WHERE org_id = app.current_org_id()
-              AND employee_id = $1
-              AND is_active = TRUE
-              AND effective_from <= $2::date
-              AND (effective_to IS NULL OR effective_to >= $2::date)`,
-          [emp.employee_id, dto.periodEnd],
-        );
-        let otherDeductions = 0.0;
-        for (const e of entryRes.rows) {
-          if (e.entry_type === 'deduction') {
-            otherDeductions += Number(e.amount);
-          } else if (e.entry_type === 'allowance') {
-            if (e.is_taxable) {
-              taxableAllowances += Number(e.amount);
-            } else {
-              deMinimisAllowances += Number(e.amount);
-            }
-          }
-        }
-        otherDeductions = Math.round(otherDeductions * 100) / 100;
 
         const totalDeductions = Math.round(
           (tardinessUndertime +
@@ -715,7 +751,6 @@ export class PayrollService {
       }
 
       // 2. Insert Payroll Run Record (recording preparer for Maker-Checker control)
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
       const runRes = await client.query(
         `INSERT INTO payroll_run (
            org_id, branch_id, code, title, period_start, period_end, payout_date,
@@ -856,7 +891,7 @@ export class PayrollService {
    */
   async approvePayrollRun(ctx: RequestContext, runId: string) {
     return this.db.withContext(ctx, async (client) => {
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'manager']);
+      await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
 
       const existingRes = await client.query(
         `SELECT * FROM payroll_run WHERE id = $1 AND org_id = app.current_org_id()`,
@@ -904,10 +939,10 @@ export class PayrollService {
    */
   async disbursePayrollRun(ctx: RequestContext, runId: string) {
     return this.db.withContext(ctx, async (client) => {
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'manager']);
+      await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
 
       const existingRes = await client.query(
-        `SELECT status FROM payroll_run WHERE id = $1 AND org_id = app.current_org_id()`,
+        `SELECT status, period_end FROM payroll_run WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
         [runId],
       );
       const existing = existingRes.rows[0];
@@ -915,8 +950,8 @@ export class PayrollService {
         throw new NotFoundException(`Payroll run ${runId} not found`);
       }
       if (existing.status !== 'approved') {
-        throw new BadRequestException(
-          'Payroll run must be approved before it can be disbursed.',
+        throw new ConflictException(
+          'Payroll run must be approved before it can be disbursed (or has already been disbursed).',
         );
       }
 
@@ -926,9 +961,23 @@ export class PayrollService {
                 disbursed_by = $1,
                 disbursed_at = now(),
                 updated_at = now()
-          WHERE id = $2 AND org_id = app.current_org_id()
+          WHERE id = $2 AND org_id = app.current_org_id() AND status = 'approved'
           RETURNING *`,
         [ctx.employeeId, runId],
+      );
+      if (res.rowCount === 0) {
+        throw new ConflictException('Payroll run was concurrently modified.');
+      }
+
+      // Mark one_off entry items inactive once included in a disbursed run
+      await client.query(
+        `UPDATE payroll_entry_item
+            SET is_active = FALSE, updated_at = now()
+          WHERE org_id = app.current_org_id()
+            AND frequency = 'one_off'
+            AND is_active = TRUE
+            AND effective_from <= $1::date`,
+        [existing.period_end],
       );
 
       await client.query(
@@ -972,7 +1021,8 @@ export class PayrollService {
           await client.query(
             `INSERT INTO loan_amortization_payment (
                org_id, loan_id, payroll_run_id, amount_deducted, remaining_balance_after
-             ) VALUES (app.current_org_id(), $1, $2, $3, $4)`,
+             ) VALUES (app.current_org_id(), $1, $2, $3, $4)
+             ON CONFLICT (loan_id, payroll_run_id) DO NOTHING`,
             [loan.id, runId, payAmt, newBal],
           );
           remDeduction -= payAmt;
@@ -1001,6 +1051,7 @@ export class PayrollService {
    */
   async generateDisbursementFile(ctx: RequestContext, runId: string, bank: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const runRes = await client.query(
         `SELECT pr.title, pr.code, pr.payout_date::text AS "payoutDate", pr.total_net_pay AS "totalNet",
                 o.name AS "orgName", o.code AS "orgCode"
@@ -1030,44 +1081,90 @@ export class PayrollService {
       );
 
       const targetBank = bank.toUpperCase();
-      let content = '';
+      const csvRow = (cells: unknown[]) => cells.map(escapeCsvCell).join(',');
+      const lines: string[] = [];
 
       if (targetBank === 'BPI') {
-        // BPI BizLink format: Employee ID, Account Number, Amount, Account Name
-        content = ['Employee ID,Account Number,Amount,Account Name'].join(',') + '\n';
+        lines.push('Employee ID,Account Number,Amount,Account Name');
         for (const item of itemsRes.rows) {
-          content += `${item.employeeNo},${item.accountNo || 'NO-ACCT'},${Number(item.netPay).toFixed(2)},"${item.lastName}, ${item.firstName}"\n`;
+          lines.push(
+            csvRow([
+              item.employeeNo,
+              item.accountNo || 'NO-ACCT',
+              Number(item.netPay).toFixed(2),
+              `${item.lastName}, ${item.firstName}`,
+            ]),
+          );
         }
       } else if (targetBank === 'BDO') {
-        // BDO Auto-Credit (EPPS) Corporate format
-        content += `H,${runInfo.orgCode || 'BDO-CORP'},${runInfo.payoutDate},${Number(runInfo.totalNet || 0).toFixed(2)},${itemsRes.rows.length}\n`;
+        lines.push(
+          csvRow([
+            'H',
+            runInfo.orgCode || 'BDO-CORP',
+            runInfo.payoutDate,
+            Number(runInfo.totalNet || 0).toFixed(2),
+            itemsRes.rows.length,
+          ]),
+        );
         for (const item of itemsRes.rows) {
-          content += `D,${item.accountNo || 'NO-ACCT'},${Number(item.netPay).toFixed(2)},"${item.firstName} ${item.lastName}",SALARY\n`;
+          lines.push(
+            csvRow([
+              'D',
+              item.accountNo || 'NO-ACCT',
+              Number(item.netPay).toFixed(2),
+              `${item.firstName} ${item.lastName}`,
+              'SALARY',
+            ]),
+          );
         }
       } else if (targetBank === 'UNIONBANK') {
-        // UnionBank The Portal Corporate Batch format
-        content = ['Source Account,Beneficiary Account,Amount,Currency,Beneficiary Name,Payment Description,Reference'].join(',') + '\n';
+        lines.push('Source Account,Beneficiary Account,Amount,Currency,Beneficiary Name,Payment Description,Reference');
         for (const item of itemsRes.rows) {
-          content += `SOURCE-ACCT,${item.accountNo || 'NO-ACCT'},${Number(item.netPay).toFixed(2)},PHP,"${item.lastName}, ${item.firstName}",SALARY,${item.employeeNo}\n`;
+          lines.push(
+            csvRow([
+              'SOURCE-ACCT',
+              item.accountNo || 'NO-ACCT',
+              Number(item.netPay).toFixed(2),
+              'PHP',
+              `${item.lastName}, ${item.firstName}`,
+              'SALARY',
+              item.employeeNo,
+            ]),
+          );
         }
       } else if (targetBank === 'METROBANK') {
-        // Metrobank Direct Corporate format
-        content = ['Debit Account,Credit Account,Amount,Employee Name,Remarks'].join(',') + '\n';
+        lines.push('Debit Account,Credit Account,Amount,Employee Name,Remarks');
         for (const item of itemsRes.rows) {
-          content += `MBTC-CORP,${item.accountNo || 'NO-ACCT'},${Number(item.netPay).toFixed(2)},"${item.lastName}, ${item.firstName}",${runInfo.code}\n`;
+          lines.push(
+            csvRow([
+              'MBTC-CORP',
+              item.accountNo || 'NO-ACCT',
+              Number(item.netPay).toFixed(2),
+              `${item.lastName}, ${item.firstName}`,
+              runInfo.code,
+            ]),
+          );
         }
       } else {
-        // Standard universal disbursement CSV
-        content = ['Bank,Account No,Employee Name,Employee No,Net Amount,Payout Date'].join(',') + '\n';
+        lines.push('Bank,Account No,Employee Name,Employee No,Net Amount,Payout Date');
         for (const item of itemsRes.rows) {
-          content += `${targetBank},${item.accountNo || 'NO-ACCT'},"${item.lastName}, ${item.firstName}",${item.employeeNo},${Number(item.netPay).toFixed(2)},${runInfo.payoutDate}\n`;
+          lines.push(
+            csvRow([
+              targetBank,
+              item.accountNo || 'NO-ACCT',
+              `${item.lastName}, ${item.firstName}`,
+              item.employeeNo,
+              Number(item.netPay).toFixed(2),
+              runInfo.payoutDate,
+            ]),
+          );
         }
       }
 
       return {
         bank: targetBank,
         filename: `Disbursement_${targetBank}_${runId}.csv`,
-        content,
+        content: lines.join('\n') + '\n',
       };
     });
   }
@@ -1081,6 +1178,7 @@ export class PayrollService {
     agency: 'sss' | 'philhealth' | 'pagibig' | 'bir',
   ) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const itemsRes = await client.query(
         `SELECT li.*,
                 c.sss_no AS "sssNo",
@@ -1099,13 +1197,14 @@ export class PayrollService {
         [runId],
       );
 
+      const csvRow = (cells: unknown[]) => cells.map(escapeCsvCell).join(',');
       let filename = '';
-      let content = '';
+      const lines: string[] = [];
 
       switch (agency) {
         case 'sss':
           filename = `SSS_R3_${runId}.csv`;
-          content = 'SSS Number,Employee Name,Monthly Salary,EE Share,ER Share,EC,WISP EE,WISP ER,Total\n';
+          lines.push('SSS Number,Employee Name,Monthly Salary,EE Share,ER Share,EC,WISP EE,WISP ER,Total');
           for (const i of itemsRes.rows) {
             const total =
               Number(i.sss_ee) +
@@ -1113,31 +1212,61 @@ export class PayrollService {
               Number(i.sss_ec_er) +
               Number(i.sss_wisp_ee) +
               Number(i.sss_wisp_er);
-            content += `${i.sssNo || 'N/A'},"${i.lastName}, ${i.firstName}",${Number(i.monthlyRate).toFixed(2)},${Number(i.sss_ee).toFixed(2)},${Number(i.sss_er).toFixed(2)},${Number(i.sss_ec_er).toFixed(2)},${Number(i.sss_wisp_ee).toFixed(2)},${Number(i.sss_wisp_er).toFixed(2)},${total.toFixed(2)}\n`;
+            lines.push(
+              csvRow([
+                i.sssNo || 'N/A',
+                `${i.lastName}, ${i.firstName}`,
+                Number(i.monthlyRate).toFixed(2),
+                Number(i.sss_ee).toFixed(2),
+                Number(i.sss_er).toFixed(2),
+                Number(i.sss_ec_er).toFixed(2),
+                Number(i.sss_wisp_ee).toFixed(2),
+                Number(i.sss_wisp_er).toFixed(2),
+                total.toFixed(2),
+              ]),
+            );
           }
           break;
 
         case 'philhealth':
           filename = `PhilHealth_EPRS_${runId}.csv`;
-          content = 'PhilHealth PIN,Employee Name,Monthly Basic,EE Premium (2.5%),ER Premium (2.5%),Total (5.0%)\n';
+          lines.push('PhilHealth PIN,Employee Name,Monthly Basic,EE Premium (2.5%),ER Premium (2.5%),Total (5.0%)');
           for (const i of itemsRes.rows) {
             const total = Number(i.philhealth_ee) + Number(i.philhealth_er);
-            content += `${i.philhealthNo || 'N/A'},"${i.lastName}, ${i.firstName}",${Number(i.monthlyRate).toFixed(2)},${Number(i.philhealth_ee).toFixed(2)},${Number(i.philhealth_er).toFixed(2)},${total.toFixed(2)}\n`;
+            lines.push(
+              csvRow([
+                i.philhealthNo || 'N/A',
+                `${i.lastName}, ${i.firstName}`,
+                Number(i.monthlyRate).toFixed(2),
+                Number(i.philhealth_ee).toFixed(2),
+                Number(i.philhealth_er).toFixed(2),
+                total.toFixed(2),
+              ]),
+            );
           }
           break;
 
         case 'pagibig':
           filename = `PagIBIG_MCRF_${runId}.csv`;
-          content = 'Pag-IBIG MID,Employee Name,Monthly Comp,EE Contribution,ER Contribution,Total\n';
+          lines.push('Pag-IBIG MID,Employee Name,Monthly Comp,EE Contribution,ER Contribution,Total');
           for (const i of itemsRes.rows) {
             const total = Number(i.pagibig_ee) + Number(i.pagibig_er);
-            content += `${i.pagibigNo || 'N/A'},"${i.lastName}, ${i.firstName}",${Number(i.monthlyRate).toFixed(2)},${Number(i.pagibig_ee).toFixed(2)},${Number(i.pagibig_er).toFixed(2)},${total.toFixed(2)}\n`;
+            lines.push(
+              csvRow([
+                i.pagibigNo || 'N/A',
+                `${i.lastName}, ${i.firstName}`,
+                Number(i.monthlyRate).toFixed(2),
+                Number(i.pagibig_ee).toFixed(2),
+                Number(i.pagibig_er).toFixed(2),
+                total.toFixed(2),
+              ]),
+            );
           }
           break;
 
         case 'bir':
           filename = `BIR_1601C_${runId}.csv`;
-          content = 'TIN,Employee Name,Gross Pay,Non-Taxable,Taxable Income,Tax Withheld\n';
+          lines.push('TIN,Employee Name,Gross Pay,Non-Taxable,Taxable Income,Tax Withheld');
           for (const i of itemsRes.rows) {
             const nonTaxable =
               Number(i.de_minimis_allowances) +
@@ -1145,7 +1274,16 @@ export class PayrollService {
               Number(i.sss_wisp_ee) +
               Number(i.philhealth_ee) +
               Number(i.pagibig_ee);
-            content += `${i.tin || 'N/A'},"${i.lastName}, ${i.firstName}",${Number(i.gross_pay).toFixed(2)},${nonTaxable.toFixed(2)},${Number(i.taxable_income).toFixed(2)},${Number(i.withholding_tax).toFixed(2)}\n`;
+            lines.push(
+              csvRow([
+                i.tin || 'N/A',
+                `${i.lastName}, ${i.firstName}`,
+                Number(i.gross_pay).toFixed(2),
+                nonTaxable.toFixed(2),
+                Number(i.taxable_income).toFixed(2),
+                Number(i.withholding_tax).toFixed(2),
+              ]),
+            );
           }
           break;
       }
@@ -1153,7 +1291,7 @@ export class PayrollService {
       return {
         agency,
         filename,
-        content,
+        content: lines.join('\n') + '\n',
       };
     });
   }
@@ -1286,6 +1424,9 @@ export class PayrollService {
    */
   async generateBir2316(ctx: RequestContext, employeeId: string, year: number) {
     return this.db.withContext(ctx, async (client) => {
+      if (employeeId !== ctx.employeeId) {
+        await requireRoles(client, ctx, HR_ADMIN_ROLES);
+      }
       // 1. Fetch Employer & Employee Registration Details
       const empRes = await client.query(
         `SELECT e.id, e.employee_no AS "employeeNo", e.first_name AS "firstName", e.last_name AS "lastName",
@@ -1415,7 +1556,18 @@ export class PayrollService {
   // ---------------------------------------------------------------------------
 
   async createEmployeeLoan(ctx: RequestContext, dto: CreateLoanDto) {
+    if (
+      !Number.isFinite(Number(dto.principalAmount)) ||
+      Number(dto.principalAmount) <= 0 ||
+      !Number.isFinite(Number(dto.monthlyAmortization)) ||
+      Number(dto.monthlyAmortization) <= 0 ||
+      (dto.amortizationPerCutoff !== undefined &&
+        (!Number.isFinite(Number(dto.amortizationPerCutoff)) || Number(dto.amortizationPerCutoff) <= 0))
+    ) {
+      throw new BadRequestException('Loan principal and amortization amounts must be positive numbers');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const perCutoff = dto.amortizationPerCutoff || Math.round((dto.monthlyAmortization / 2) * 100) / 100;
       const res = await client.query(
         `INSERT INTO employee_loan (
@@ -1442,6 +1594,7 @@ export class PayrollService {
 
   async listEmployeeLoans(ctx: RequestContext, employeeId?: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const sqlParams: any[] = [];
       let empFilter = '';
       if (employeeId) {
@@ -1464,8 +1617,9 @@ export class PayrollService {
     });
   }
 
-  async updateLoanStatus(ctx: RequestContext, loanId: string, status: 'active' | 'paused') {
+  async updateLoanStatus(ctx: RequestContext, loanId: string, status: 'active' | 'paused' | 'fully_paid') {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `UPDATE employee_loan
             SET status = $1, updated_at = now()
@@ -1483,7 +1637,14 @@ export class PayrollService {
   // ---------------------------------------------------------------------------
 
   async createPayrollEntryItem(ctx: RequestContext, dto: CreatePayrollEntryItemDto) {
+    if (!Number.isFinite(Number(dto.amount)) || Number(dto.amount) <= 0) {
+      throw new BadRequestException('Entry amount must be a positive number');
+    }
+    if (!['allowance', 'deduction'].includes(dto.entryType)) {
+      throw new BadRequestException('entryType must be allowance or deduction');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO payroll_entry_item (
            org_id, employee_id, entry_type, code, name, amount,
@@ -1509,6 +1670,7 @@ export class PayrollService {
 
   async listPayrollEntryItems(ctx: RequestContext, employeeId?: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const sqlParams: any[] = [];
       let empFilter = '';
       if (employeeId) {
@@ -1536,7 +1698,19 @@ export class PayrollService {
   // ---------------------------------------------------------------------------
 
   async distributeServiceCharge(ctx: RequestContext, dto: DistributeServiceChargeDto) {
+    if (!Number.isFinite(Number(dto.totalPoolAmount)) || Number(dto.totalPoolAmount) <= 0) {
+      throw new BadRequestException('totalPoolAmount must be a positive number');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
+      const runCheck = await client.query<{ status: string }>(
+        `SELECT status FROM payroll_run WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
+        [dto.payrollRunId],
+      );
+      if (!runCheck.rows[0]) throw new NotFoundException('Payroll run not found');
+      if (!['draft', 'computed'].includes(runCheck.rows[0].status)) {
+        throw new BadRequestException('Service charge can only be distributed on draft or computed payroll runs');
+      }
       // 85% to rank-and-file & supervisory staff; 15% management retainage
       const staffTotal = Math.round(dto.totalPoolAmount * 0.85 * 100) / 100;
       const mgmtTotal = Math.round(dto.totalPoolAmount * 0.15 * 100) / 100;
@@ -1580,12 +1754,23 @@ export class PayrollService {
         );
       }
 
+      const addedTotal = Math.round(perEmpShare * count * 100) / 100;
+      await client.query(
+        `UPDATE payroll_run
+            SET total_gross = total_gross + $1,
+                total_net_pay = total_net_pay + $1,
+                updated_at = now()
+          WHERE id = $2 AND org_id = app.current_org_id()`,
+        [addedTotal, dto.payrollRunId],
+      );
+
       return poolRes.rows[0];
     });
   }
 
   async listServiceCharges(ctx: RequestContext) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `SELECT sc.*, pr.code AS "runCode", pr.title AS "runTitle"
            FROM service_charge_pool sc
@@ -1602,7 +1787,17 @@ export class PayrollService {
   // ---------------------------------------------------------------------------
 
   async upsertSalaryGradeMatrix(ctx: RequestContext, dto: SalaryGradeMatrixDto) {
+    for (const [k, v] of [
+      ['minSalary', dto.minSalary],
+      ['midSalary', dto.midSalary],
+      ['maxSalary', dto.maxSalary],
+    ] as const) {
+      if (!Number.isFinite(Number(v)) || Number(v) < 0) {
+        throw new BadRequestException(`${k} must be a non-negative number`);
+      }
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO salary_grade_matrix (
            org_id, job_rank_id, region, min_salary, mid_salary, max_salary
@@ -1621,6 +1816,7 @@ export class PayrollService {
 
   async listSalaryGradeMatrix(ctx: RequestContext, region?: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const sqlParams: any[] = [];
       let regionFilter = '';
       if (region) {
@@ -1649,7 +1845,11 @@ export class PayrollService {
   // ---------------------------------------------------------------------------
 
   async createPayrollAdjustment(ctx: RequestContext, dto: PayrollAdjustmentDto) {
+    if (!Number.isFinite(Number(dto.amount)) || Number(dto.amount) <= 0) {
+      throw new BadRequestException('Adjustment amount must be a positive number');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO payroll_adjustment (
            org_id, employee_id, payroll_run_id, adjustment_type, amount, is_taxable, reason
@@ -1669,7 +1869,11 @@ export class PayrollService {
   }
 
   async calculateRetroPay(ctx: RequestContext, dto: CalculateRetroPayDto) {
+    if (!Number.isFinite(Number(dto.newMonthlyRate)) || Number(dto.newMonthlyRate) <= 0) {
+      throw new BadRequestException('newMonthlyRate must be a positive number');
+    }
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       // Find all closed runs since effectiveFrom
       const runsRes = await client.query(
         `SELECT pr.id, pr.code, pr.period_start, pr.period_end, li.basic_pay
@@ -1728,6 +1932,7 @@ export class PayrollService {
 
   async listPayrollAdjustments(ctx: RequestContext, payrollRunId?: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const sqlParams: any[] = [];
       let runFilter = '';
       if (payrollRunId) {
@@ -1756,7 +1961,7 @@ export class PayrollService {
   async getBir2316(ctx: RequestContext, employeeId: string, year: number) {
     return this.db.withContext(ctx, async (client) => {
       if (employeeId !== ctx.employeeId) {
-        await this.requirePayrollRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+        await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
       }
 
       const empRes = await client.query(
@@ -1855,7 +2060,7 @@ export class PayrollService {
    */
   async getBir1601cSummary(ctx: RequestContext, year: number, month: number) {
     return this.db.withContext(ctx, async (client) => {
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+      await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
 
       const orgRes = await client.query(
         `SELECT COALESCE(hs.company_registered_name, o.name) AS "registeredName",
@@ -1900,7 +2105,7 @@ export class PayrollService {
    */
   async previewThirteenthMonth(ctx: RequestContext, year: number, branchId?: string) {
     return this.db.withContext(ctx, async (client) => {
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+      await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
       const params: any[] = [year];
       let branchFilter = '';
       if (branchId) {
@@ -1978,7 +2183,7 @@ export class PayrollService {
     }
 
     return this.db.withContext(ctx, async (client) => {
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+      await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
       const code = `13TH-${year}-${Date.now().toString().slice(-4)}`;
       const title = `${year} 13th Month Pay (PD 851)`;
       const payoutDate = dto.payoutDate || `${year}-12-15`;
@@ -2063,7 +2268,7 @@ export class PayrollService {
    */
   async getYearEndTaxReconciliation(ctx: RequestContext, year: number) {
     return this.db.withContext(ctx, async (client) => {
-      await this.requirePayrollRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+      await this.requirePayrollRole(client, ctx, HR_ADMIN_ROLES);
 
       const res = await client.query(
         `SELECT e.id AS "employeeId",
@@ -2158,37 +2363,25 @@ export class PayrollService {
 
   async exportBir1604cCsv(ctx: RequestContext, year: number) {
     const data = await this.getYearEndTaxReconciliation(ctx, year);
-    const header = [
-      'Employee No',
-      'Employee Name',
-      'TIN',
-      'MWE',
-      'Total Gross Compensation',
-      'Non-Taxable 13th Month',
-      'Non-Taxable De Minimis',
-      'Mandatory EE Contributions',
-      'Net Taxable Compensation',
-      'Annual Tax Due (TRAIN)',
-      'Total Tax Withheld',
-      'Year-End Adjustment (+Due / -Refund)',
-    ];
-    const rows = data.employees.map((e) => [
-      e.employeeNo,
-      `"${String(e.employeeName).replace(/"/g, '""')}"`,
-      e.tin || 'N/A',
-      e.isMinimumWage ? 'YES' : 'NO',
-      e.totalGross.toFixed(2),
-      e.nonTaxable13th.toFixed(2),
-      e.ytdDeMinimis.toFixed(2),
-      e.ytdEeContributions.toFixed(2),
-      e.annualTaxableIncome.toFixed(2),
-      e.annualTaxDue.toFixed(2),
-      e.ytdTaxWithheld.toFixed(2),
-      e.variance.toFixed(2),
-    ]);
+    const csv = toCsv(
+      data.employees.map((e) => ({
+        'Employee No': e.employeeNo,
+        'Employee Name': e.employeeName,
+        TIN: e.tin || 'N/A',
+        MWE: e.isMinimumWage ? 'YES' : 'NO',
+        'Total Gross Compensation': e.totalGross.toFixed(2),
+        'Non-Taxable 13th Month': e.nonTaxable13th.toFixed(2),
+        'Non-Taxable De Minimis': e.ytdDeMinimis.toFixed(2),
+        'Mandatory EE Contributions': e.ytdEeContributions.toFixed(2),
+        'Net Taxable Compensation': e.annualTaxableIncome.toFixed(2),
+        'Annual Tax Due (TRAIN)': e.annualTaxDue.toFixed(2),
+        'Total Tax Withheld': e.ytdTaxWithheld.toFixed(2),
+        'Year-End Adjustment (+Due / -Refund)': e.variance.toFixed(2),
+      })),
+    );
     return {
       filename: `BIR_1604C_Alphalist_${year}.csv`,
-      csv: [header.join(','), ...rows.map((r) => r.join(','))].join('\n'),
+      csv,
     };
   }
 }

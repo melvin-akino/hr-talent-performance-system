@@ -163,7 +163,11 @@ export default function BranchesAdmin() {
                         <Btn
                           variant="ghost"
                           disabled={remove.isPending}
-                          onClick={() => remove.mutate(b.id)}
+                          onClick={() => {
+                            if (window.confirm(`Delete branch "${b.name}" (${b.code})?`)) {
+                              remove.mutate(b.id);
+                            }
+                          }}
                         >
                           Delete
                         </Btn>

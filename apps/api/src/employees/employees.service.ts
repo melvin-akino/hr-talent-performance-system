@@ -1,5 +1,31 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { z } from 'zod';
 import { DbService, RequestContext } from '../db/db.service';
+import {
+  HR_ADMIN_ROLES,
+  isManagerOrHrOf,
+  requireRoles,
+  safeHttpUrlSchema,
+} from '../common/roles';
+
+const uploadDocSchema = z.object({
+  employeeId: z.string().uuid(),
+  docType: z.string().trim().min(1).max(64),
+  title: z.string().trim().min(1).max(255),
+  fileUrl: safeHttpUrlSchema.optional().or(z.literal('')),
+  fileName: z.string().trim().min(1).max(255),
+  fileSizeBytes: z.coerce.number().int().nonnegative().max(10_000_000).optional(),
+});
+
+const recordMeritSchema = z.object({
+  employeeId: z.string().uuid(),
+  awardTitle: z.string().trim().min(1).max(255),
+  awardType: z.string().trim().min(1).max(64),
+  awardedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  issuer: z.string().trim().min(1).max(255),
+  description: z.string().trim().max(4000).optional(),
+  certificateUrl: safeHttpUrlSchema.optional().or(z.literal('')),
+});
 
 export interface EmployeeSummary {
   id: string;
@@ -76,7 +102,7 @@ export class EmployeesService {
            b.name           AS "branchName",
            b.id             AS "branchId",
            sup.first_name || ' ' || sup.last_name AS "supervisorName",
-           ec.monthly_rate  AS "monthlyRate",
+           CASE WHEN e.id = app.current_employee_id() OR app.is_hr_or_admin() THEN ec.monthly_rate ELSE NULL END AS "monthlyRate",
            -- The three dates the client's 201 sheet asks for, read from the
            -- employment history rather than stored beside it (migration 0029).
            m.hired_on::text        AS "hiredOn",
@@ -265,19 +291,25 @@ export class EmployeesService {
 
   async uploadDocument(
     ctx: RequestContext,
-    dto: { employeeId: string; docType: string; title: string; fileUrl: string; fileName: string; fileSizeBytes?: number },
+    rawDto: { employeeId: string; docType: string; title: string; fileUrl?: string; fileName: string; fileSizeBytes?: number },
   ) {
+    const parsed = uploadDocSchema.safeParse(rawDto);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
+    }
+    const dto = parsed.data;
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO employee_document (
            org_id, employee_id, doc_type, title, file_url, file_name, file_size_bytes, uploaded_by
          ) VALUES (app.current_org_id(), $1, $2, $3, $4, $5, $6, $7)
-         RETURNING *`,
+         RETURNING id, org_id, employee_id, doc_type, title, file_url, file_name, file_size_bytes, uploaded_by, uploaded_at`,
         [
           dto.employeeId,
           dto.docType,
           dto.title,
-          dto.fileUrl,
+          dto.fileUrl || '',
           dto.fileName,
           dto.fileSizeBytes || 0,
           ctx.employeeId,
@@ -289,8 +321,13 @@ export class EmployeesService {
 
   async listDocuments(ctx: RequestContext, employeeId: string) {
     return this.db.withContext(ctx, async (client) => {
+      if (employeeId !== ctx.employeeId) {
+        await requireRoles(client, ctx, HR_ADMIN_ROLES, 'You can only view your own 201 documents');
+      }
       const res = await client.query(
-        `SELECT ed.*,
+        `SELECT ed.id, ed.org_id, ed.employee_id, ed.doc_type, ed.title,
+                ed.file_url, ed.file_name, ed.file_size_bytes, ed.mime_type,
+                ed.requires_ack, ed.uploaded_by, ed.uploaded_at,
                 up.first_name || ' ' || up.last_name AS "uploadedByName"
            FROM employee_document ed
            LEFT JOIN employee up ON up.id = ed.uploaded_by
@@ -303,13 +340,14 @@ export class EmployeesService {
     });
   }
 
-  async deleteDocument(ctx: RequestContext, docId: string) {
+  async deleteDocument(ctx: RequestContext, employeeId: string, docId: string) {
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `DELETE FROM employee_document
-          WHERE id = $1 AND org_id = app.current_org_id()
+          WHERE id = $1 AND employee_id = $2 AND org_id = app.current_org_id()
           RETURNING id`,
-        [docId],
+        [docId, employeeId],
       );
       if (res.rowCount === 0) throw new NotFoundException('Document not found');
       return { success: true };
@@ -322,9 +360,15 @@ export class EmployeesService {
 
   async recordMeritAward(
     ctx: RequestContext,
-    dto: { employeeId: string; awardTitle: string; awardType: string; awardedOn?: string; issuer: string; description?: string; certificateUrl?: string },
+    rawDto: { employeeId: string; awardTitle: string; awardType: string; awardedOn?: string; issuer: string; description?: string; certificateUrl?: string },
   ) {
+    const parsed = recordMeritSchema.safeParse(rawDto);
+    if (!parsed.success) {
+      throw new BadRequestException(parsed.error.issues.map((i) => i.message).join(', '));
+    }
+    const dto = parsed.data;
     return this.db.withContext(ctx, async (client) => {
+      await requireRoles(client, ctx, HR_ADMIN_ROLES);
       const res = await client.query(
         `INSERT INTO employee_merit_award (
            org_id, employee_id, award_title, award_type, awarded_on, issuer, description, certificate_url
@@ -346,6 +390,12 @@ export class EmployeesService {
 
   async listMeritAwards(ctx: RequestContext, employeeId: string) {
     return this.db.withContext(ctx, async (client) => {
+      if (employeeId !== ctx.employeeId) {
+        const scope = await isManagerOrHrOf(client, ctx, employeeId);
+        if (!scope.isHr && !scope.isDirectManager) {
+          throw new ForbiddenException('Not permitted to view merit awards for this employee');
+        }
+      }
       const res = await client.query(
         `SELECT * FROM employee_merit_award
           WHERE org_id = app.current_org_id()

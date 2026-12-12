@@ -222,11 +222,14 @@ export class EssService {
       await this.requireRole(client, ctx, ['hr_admin', 'hr_partner']);
 
       const reqRes = await client.query(
-        `SELECT * FROM ess_profile_request WHERE id = $1 AND org_id = app.current_org_id()`,
+        `SELECT * FROM ess_profile_request WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
         [requestId],
       );
       const req = reqRes.rows[0];
       if (!req) throw new NotFoundException('Profile request not found');
+      if (req.employee_id === ctx.employeeId) {
+        throw new ForbiddenException('You cannot approve or reject your own profile change request');
+      }
       if (req.status !== 'pending') {
         throw new BadRequestException(`Request is already ${req.status}`);
       }
@@ -418,15 +421,28 @@ export class EssService {
       otherDeductions?: number;
     },
   ) {
+    for (const [k, v] of [
+      ['unpaidBasicPay', dto.unpaidBasicPay],
+      ['separationPay', dto.separationPay],
+      ['otherAdditions', dto.otherAdditions],
+      ['otherDeductions', dto.otherDeductions],
+    ] as const) {
+      if (v !== undefined && (!Number.isFinite(Number(v)) || Number(v) < 0)) {
+        throw new BadRequestException(`${k} must be a non-negative number`);
+      }
+    }
     return this.db.withContext(ctx, async (client) => {
-      await this.requireRole(client, ctx, ['hr_admin', 'hr_partner', 'manager']);
+      await this.requireRole(client, ctx, ['hr_admin', 'hr_partner']);
 
       const caseRes = await client.query(
-        `SELECT * FROM offboarding_case WHERE id = $1 AND org_id = app.current_org_id()`,
+        `SELECT * FROM offboarding_case WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
         [caseId],
       );
       const oc = caseRes.rows[0];
       if (!oc) throw new NotFoundException('Offboarding case not found');
+      if (oc.status === 'released') {
+        throw new BadRequestException('Cannot recompute Final Pay after it has already been released');
+      }
 
       const year = new Date(oc.separation_date).getFullYear();
 
@@ -506,7 +522,25 @@ export class EssService {
 
   async releaseFinalPay(ctx: RequestContext, caseId: string) {
     return this.db.withContext(ctx, async (client) => {
-      await this.requireRole(client, ctx, ['hr_admin', 'manager']);
+      await this.requireRole(client, ctx, ['hr_admin', 'hr_partner']);
+
+      const existingRes = await client.query(
+        `SELECT * FROM offboarding_case WHERE id = $1 AND org_id = app.current_org_id() FOR UPDATE`,
+        [caseId],
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) throw new NotFoundException('Offboarding case not found');
+      if (existing.status !== 'final_pay_computed') {
+        throw new BadRequestException('Final pay must be computed before it can be released');
+      }
+
+      const settingsRes = await client.query<{ enforce_payroll_maker_checker: boolean }>(
+        `SELECT enforce_payroll_maker_checker FROM hr_settings WHERE org_id = app.current_org_id() LIMIT 1`,
+      );
+      const enforceMc = settingsRes.rows[0]?.enforce_payroll_maker_checker ?? true;
+      if (enforceMc && existing.computed_by && existing.computed_by === ctx.employeeId) {
+        throw new ForbiddenException('Maker-Checker Policy: The user who computed Final Pay cannot release it');
+      }
 
       const pendingRes = await client.query(
         `SELECT COUNT(*)::int AS cnt
@@ -526,11 +560,11 @@ export class EssService {
                 released_by = $1,
                 released_at = now(),
                 updated_at = now()
-          WHERE id = $2 AND org_id = app.current_org_id()
+          WHERE id = $2 AND org_id = app.current_org_id() AND status = 'final_pay_computed'
           RETURNING *`,
         [ctx.employeeId, caseId],
       );
-      if (!caseRes.rows[0]) throw new NotFoundException('Offboarding case not found');
+      if (!caseRes.rows[0]) throw new BadRequestException('Offboarding case could not be released');
 
       // Settle active loans if final pay deducted them
       await client.query(
@@ -576,14 +610,16 @@ export class EssService {
                 d.mime_type AS "mimeType",
                 d.file_size_bytes AS "fileSizeBytes",
                 d.requires_ack AS "requiresAck",
-                d.acknowledged_at AS "acknowledgedAt",
+                COALESCE(ack.acknowledged_at, d.acknowledged_at) AS "acknowledgedAt",
                 d.uploaded_at AS "uploadedAt"
            FROM employee_document d
            LEFT JOIN employee e ON e.id = d.employee_id
+           LEFT JOIN employee_document_acknowledgement ack
+             ON ack.document_id = d.id AND ack.employee_id = $1
           WHERE d.org_id = app.current_org_id()
             ${filter}
           ORDER BY d.uploaded_at DESC`,
-        params,
+        params.length > 0 ? params : [ctx.employeeId],
       );
       return res.rows;
     });
@@ -604,19 +640,59 @@ export class EssService {
     if (!dto.title?.trim() || !dto.fileName?.trim() || !dto.fileDataBase64) {
       throw new BadRequestException('Title, fileName, and file content are required');
     }
+    const allowedMimeTypes = new Set([
+      'application/pdf',
+      'image/png',
+      'image/jpeg',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'text/plain',
+    ]);
+    const requestedMime = (dto.mimeType || 'application/pdf').trim().toLowerCase();
+    if (!allowedMimeTypes.has(requestedMime)) {
+      throw new BadRequestException('Unsupported file type. Allowed: PDF, PNG, JPEG, DOCX, XLSX, TXT.');
+    }
+
     const raw =
       (dto.fileDataBase64.includes(',')
         ? dto.fileDataBase64.split(',')[1]
         : dto.fileDataBase64) ?? '';
-    const sizeBytes = Buffer.byteLength(raw, 'base64');
-    if (sizeBytes > 2 * 1024 * 1024) {
-      throw new BadRequestException('File exceeds maximum 2MB limit');
+    const buf = Buffer.from(raw, 'base64');
+    const sizeBytes = buf.byteLength;
+    if (sizeBytes === 0 || sizeBytes > 2 * 1024 * 1024) {
+      throw new BadRequestException('File must be between 1 byte and 2MB');
+    }
+
+    // Verify magic bytes for binary formats (reject masqueraded HTML/SVG/executables)
+    const headHex = buf.subarray(0, 8).toString('hex').toLowerCase();
+    const headAscii = buf.subarray(0, 32).toString('utf8').trimStart().toLowerCase();
+    if (headAscii.startsWith('<html') || headAscii.startsWith('<!doctype') || headAscii.startsWith('<svg') || headAscii.startsWith('<script')) {
+      throw new BadRequestException('Active web content (HTML/SVG/Script) is not permitted');
+    }
+    if (requestedMime === 'application/pdf' && !buf.subarray(0, 5).equals(Buffer.from('%PDF-'))) {
+      throw new BadRequestException('File content does not match PDF signature');
+    }
+    if (requestedMime === 'image/png' && !headHex.startsWith('89504e470d0a1a0a')) {
+      throw new BadRequestException('File content does not match PNG signature');
+    }
+    if (requestedMime === 'image/jpeg' && !headHex.startsWith('ffd8ff')) {
+      throw new BadRequestException('File content does not match JPEG signature');
+    }
+    if (
+      (requestedMime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+        requestedMime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') &&
+      !headHex.startsWith('504b0304')
+    ) {
+      throw new BadRequestException('File content does not match Office OpenXML signature');
     }
 
     return this.db.withContext(ctx, async (client) => {
       const roles = await this.getCallerRoles(client, ctx);
       const isHr = roles.some((r) => ['hr_admin', 'hr_partner'].includes(r));
-      const targetEmpId = isHr ? (dto.employeeId || null) : ctx.employeeId;
+      if (!isHr) {
+        throw new ForbiddenException('Only HR Administrators can upload documents into the 201 Vault');
+      }
+      const targetEmpId = dto.employeeId || null;
 
       const res = await client.query(
         `INSERT INTO employee_document (
@@ -634,7 +710,7 @@ export class EssService {
           dto.docType || 'other',
           dto.title.trim(),
           dto.fileName.trim(),
-          dto.mimeType || 'application/octet-stream',
+          requestedMime,
           sizeBytes,
           raw,
           Boolean(dto.requiresAck),
@@ -666,17 +742,22 @@ export class EssService {
 
   async acknowledgeDocument(ctx: RequestContext, id: string) {
     return this.db.withContext(ctx, async (client) => {
-      const res = await client.query(
-        `UPDATE employee_document
-            SET acknowledged_at = now(),
-                acknowledged_by = $1
+      const docRes = await client.query<{ id: string }>(
+        `SELECT id FROM employee_document
           WHERE id = $2 AND org_id = app.current_org_id()
-            AND (employee_id = $1 OR employee_id IS NULL)
-          RETURNING id, acknowledged_at AS "acknowledgedAt"`,
+            AND (employee_id = $1 OR employee_id IS NULL)`,
         [ctx.employeeId, id],
       );
-      if (!res.rows[0]) throw new NotFoundException('Document not found');
-      return res.rows[0];
+      if (!docRes.rows[0]) throw new NotFoundException('Document not found');
+
+      const ackRes = await client.query<{ acknowledgedAt: string }>(
+        `INSERT INTO employee_document_acknowledgement (document_id, employee_id, org_id)
+         VALUES ($1, $2, app.current_org_id())
+         ON CONFLICT (document_id, employee_id) DO UPDATE SET acknowledged_at = employee_document_acknowledgement.acknowledged_at
+         RETURNING document_id AS id, acknowledged_at AS "acknowledgedAt"`,
+        [id, ctx.employeeId],
+      );
+      return ackRes.rows[0];
     });
   }
 

@@ -1,17 +1,52 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { HOME_PATH } from '../../routes';
 import { setSaasSession, oidcEnabled, userManager, resolveApiPath } from '../../auth';
 
+function sanitizeReturnTo(raw: string | null): string {
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw === '/login' || raw === '/') {
+    return HOME_PATH;
+  }
+  return raw;
+}
+
 export default function Login() {
   const [searchParams] = useSearchParams();
-  const returnTo = searchParams.get('returnTo') || HOME_PATH;
+  const returnTo = sanitizeReturnTo(searchParams.get('returnTo'));
   const navigate = useNavigate();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (hash.startsWith('#impersonate=')) {
+      try {
+        const encoded = hash.slice('#impersonate='.length);
+        const data = JSON.parse(decodeURIComponent(encoded)) as {
+          token?: string;
+          employee?: unknown;
+          organization?: unknown;
+          roles?: string[];
+          features?: unknown;
+        };
+        if (data?.token) {
+          setSaasSession(data.token, {
+            employee: data.employee,
+            organization: data.organization,
+            roles: data.roles ?? [],
+            features: data.features,
+          });
+          window.history.replaceState(null, '', '/login');
+          navigate(HOME_PATH, { replace: true });
+        }
+      } catch {
+        setError('Invalid or expired impersonation handoff token.');
+      }
+    }
+  }, [navigate]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();

@@ -3,6 +3,7 @@ import { HOME_PATH } from '../routes';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../auth';
+import { safeHref } from '../lib/safe-url';
 import type { Checkin, Employee, Goal } from '../types';
 import { ErrorNote, Field, Spinner, inputClass } from '../components/ui';
 import {
@@ -213,8 +214,8 @@ export default function GoalDetail() {
                 {c.comment && (
                   <p style={{ fontSize: 15.5, margin: '6px 0 0', opacity: 0.85 }}>{c.comment}</p>
                 )}
-                {c.evidenceUrl && (
-                  <a href={c.evidenceUrl} target="_blank" rel="noreferrer noopener"
+                {safeHref(c.evidenceUrl) && (
+                  <a href={safeHref(c.evidenceUrl)} target="_blank" rel="noreferrer noopener"
                      style={{ fontSize: 15 }}>
                     Evidence
                   </a>

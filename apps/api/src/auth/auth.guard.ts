@@ -16,6 +16,7 @@ export interface AuthenticatedRequest extends Request {
     employeeId: string;
     requestId: string;
     subject: string;
+    email?: string | undefined;
     orgId?: string | undefined;
     isSuperAdmin?: boolean | undefined;
     roles?: string[] | undefined;
@@ -24,8 +25,10 @@ export interface AuthenticatedRequest extends Request {
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  private readonly nativeSecret = new TextEncoder().encode(config.JWT_SECRET);
-  private readonly superadminSecret = new TextEncoder().encode(config.SUPERADMIN_SECRET);
+  private readonly nativeSecret = config.JWT_SECRET ? new TextEncoder().encode(config.JWT_SECRET) : null;
+  private readonly superadminSecret = config.SUPERADMIN_SECRET
+    ? new TextEncoder().encode(config.SUPERADMIN_SECRET)
+    : null;
   private jwks: JWTVerifyGetKey | null = null;
 
   private readonly subjectCache = new Map<string, { id: string; expires: number }>();
@@ -49,56 +52,71 @@ export class AuthGuard implements CanActivate {
     }
 
     const token = header.slice(7);
-    const requestId = (req.headers['x-request-id'] as string) ?? randomUUID();
+    const rawId = req.headers['x-request-id'];
+    const requestId =
+      typeof rawId === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(rawId) ? rawId : randomUUID();
 
-    // 1. Try Native SaaS Token (Fastest, zero external network hops)
-    try {
-      const { payload } = await jwtVerify(token, this.nativeSecret, {
-        issuer: 'hr-saas',
-        audience: 'hr-system',
-        clockTolerance: config.OIDC_CLOCK_TOLERANCE,
-      });
+    // 1. Try Native SaaS Token (only when JWT_SECRET is configured)
+    if (this.nativeSecret) {
+      try {
+        const { payload } = await jwtVerify(token, this.nativeSecret, {
+          issuer: 'hr-saas',
+          audience: 'hr-system',
+          algorithms: ['HS256'],
+          clockTolerance: config.OIDC_CLOCK_TOLERANCE,
+        });
 
-      if (payload.sub) {
-        req.auth = {
-          employeeId: payload.sub,
-          subject: payload.sub,
-          orgId: typeof payload.orgId === 'string' ? payload.orgId : undefined,
-          roles: Array.isArray(payload.roles) ? (payload.roles as string[]) : undefined,
-          requestId,
-        };
-        return true;
+        if (payload.sub) {
+          req.auth = {
+            employeeId: payload.sub,
+            subject: payload.sub,
+            orgId: typeof payload.orgId === 'string' ? payload.orgId : undefined,
+            roles: Array.isArray(payload.roles) ? (payload.roles as string[]) : undefined,
+            requestId,
+          };
+          return true;
+        }
+      } catch {
+        // Token is not a native SaaS user token, attempt other verifications
       }
-    } catch {
-      // Token is not a native SaaS user token, attempt other verifications
     }
 
-    // 2. Try Platform Superadmin Token
-    try {
-      const { payload } = await jwtVerify(token, this.superadminSecret, {
-        issuer: 'hr-superadmin',
-        audience: 'hr-platform',
-        clockTolerance: config.OIDC_CLOCK_TOLERANCE,
-      });
+    // 2. Try Platform Superadmin Token (only when SUPERADMIN_SECRET is configured)
+    if (this.superadminSecret) {
+      try {
+        const { payload } = await jwtVerify(token, this.superadminSecret, {
+          issuer: 'hr-superadmin',
+          audience: 'hr-platform',
+          algorithms: ['HS256'],
+          clockTolerance: config.OIDC_CLOCK_TOLERANCE,
+        });
 
-      if (payload.sub && payload.isSuperAdmin) {
-        req.auth = {
-          employeeId: payload.sub,
-          subject: payload.sub,
-          isSuperAdmin: true,
-          requestId,
-        };
-        return true;
+        if (payload.sub && payload.isSuperAdmin) {
+          req.auth = {
+            employeeId: payload.sub,
+            subject: payload.sub,
+            email: typeof payload.email === 'string' ? payload.email : undefined,
+            isSuperAdmin: true,
+            requestId,
+          };
+          return true;
+        }
+      } catch {
+        // Token is not a superadmin token
       }
-    } catch {
-      // Token is not a superadmin token
     }
 
     // 3. Fallback to OIDC / Keycloak JWKS if configured
     if (this.jwks && config.OIDC_ISSUER_URL) {
       try {
-        const verifyOpts: { issuer: string; clockTolerance: number; audience?: string } = {
+        const verifyOpts: {
+          issuer: string;
+          algorithms: string[];
+          clockTolerance: number;
+          audience?: string;
+        } = {
           issuer: config.OIDC_ISSUER_URL,
+          algorithms: ['RS256', 'ES256', 'PS256'],
           clockTolerance: config.OIDC_CLOCK_TOLERANCE,
         };
         if (config.OIDC_AUDIENCE) {

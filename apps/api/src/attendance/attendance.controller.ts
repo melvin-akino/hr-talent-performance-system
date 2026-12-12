@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import { AuthGuard, type AuthenticatedRequest } from '../auth/auth.guard';
 import { FeatureGuard, RequireFeature } from '../common/guards/feature.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
+import type { Request } from 'express';
 import {
   AttendanceService,
   ClockInOutDto,
@@ -33,11 +35,35 @@ export class AttendanceController {
   constructor(private readonly attendance: AttendanceService) {}
 
   /**
-   * Kiosk Terminal Punch (Public tablet mode: Emp No + PIN)
+   * Kiosk Terminal Management & Authenticated Terminal Punch (H-1)
    */
+  @Post('kiosk/token')
+  @UseGuards(AuthGuard, FeatureGuard)
+  @RequireFeature('feature_time_attendance')
+  createKioskToken(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { branchId?: string },
+  ) {
+    return this.attendance.issueKioskToken(req.auth, body?.branchId);
+  }
+
+  @Get('kiosk/info')
+  kioskInfo(@Req() req: Request) {
+    return this.attendance.kioskInfo(
+      typeof req.headers['x-kiosk-token'] === 'string' ? req.headers['x-kiosk-token'] : undefined,
+      req.headers.authorization,
+    );
+  }
+
   @Post('kiosk/punch')
-  kioskPunch(@Body() body: KioskPunchDto) {
-    return this.attendance.kioskPunch(body);
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ keyPrefix: 'kiosk-punch', windowMs: 5 * 60 * 1000, max: 30 })
+  kioskPunch(@Req() req: Request, @Body() body: KioskPunchDto) {
+    return this.attendance.kioskPunch(
+      body,
+      typeof req.headers['x-kiosk-token'] === 'string' ? req.headers['x-kiosk-token'] : undefined,
+      req.headers.authorization,
+    );
   }
 
   /**

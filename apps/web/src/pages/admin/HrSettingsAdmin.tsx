@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
 import { Card } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
 
 export interface HrSettings {
   id: string;
@@ -147,6 +148,8 @@ export default function HrSettingsAdmin() {
           {updateMutation.isPending ? 'Saving...' : '💾 Save Changes'}
         </button>
       </div>
+
+      <ErrorNote error={updateMutation.error} />
 
       {saveSuccess && (
         <div style={{

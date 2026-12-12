@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../auth';
 import type { Employee } from '../../types';
 import { Card, Tag } from '../../components/ds';
+import { ErrorNote } from '../../components/ui';
 
 interface LeaveType {
   id: string;
@@ -29,6 +30,8 @@ interface LeaveBalance {
 
 interface LeaveRequest {
   id: string;
+  employee_id?: string;
+  employeeId?: string;
   leaveCode: string;
   leaveName: string;
   isPaid: boolean;
@@ -66,8 +69,14 @@ export default function LeavesDashboard() {
 
   const leavesEnabled = me.data?.features?.feature_leave_management ?? false;
   const isHrAdmin = (me.data?.roles ?? []).some((r) =>
-    ['hr_admin', 'org_admin', 'hr_manager'].includes(r),
+    ['hr_admin', 'org_admin', 'hr_manager', 'super_admin', 'tenant_admin'].includes(r),
   );
+  const reportsQuery = useQuery({
+    queryKey: ['me', 'reports'],
+    queryFn: () => api<unknown[]>('/employees/me/reports'),
+    enabled: Boolean(me.data),
+  });
+  const isManager = (reportsQuery.data?.length ?? 0) > 0;
   const currentYear = new Date().getFullYear();
 
   const employeesQuery = useQuery({
@@ -112,6 +121,8 @@ export default function LeavesDashboard() {
   );
 
   const activeConflictingRequest = (requestsQuery.data || []).find((r) => {
+    const reqOwnerId = r.employee_id || r.employeeId;
+    if (reqOwnerId && me.data?.id && reqOwnerId !== me.data.id) return false;
     if (r.status !== 'pending' && r.status !== 'approved') return false;
     const reqStart = typeof r.start_date === 'string' ? r.start_date.slice(0, 10) : '';
     const reqEnd = typeof r.end_date === 'string' ? r.end_date.slice(0, 10) : '';
@@ -144,6 +155,19 @@ export default function LeavesDashboard() {
   const approveMutation = useMutation({
     mutationFn: (requestId: string) =>
       api<LeaveRequest>(`/leaves/requests/${requestId}/approve`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['leave-balances'] });
+      queryClient.invalidateQueries({ queryKey: ['leave-requests'] });
+    },
+  });
+
+  // Reject Leave Mutation
+  const rejectMutation = useMutation({
+    mutationFn: (payload: { requestId: string; rejectionReason: string }) =>
+      api<LeaveRequest>(`/leaves/requests/${payload.requestId}/reject`, {
+        method: 'POST',
+        body: { rejectionReason: payload.rejectionReason },
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['leave-balances'] });
       queryClient.invalidateQueries({ queryKey: ['leave-requests'] });
@@ -261,6 +285,16 @@ export default function LeavesDashboard() {
           </button>
         </div>
       </div>
+
+      <ErrorNote
+        error={
+          applyMutation.error ||
+          approveMutation.error ||
+          rejectMutation.error ||
+          cancelMutation.error ||
+          allocateMutation.error
+        }
+      />
 
       {/* Tabs */}
       <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--color-border)', marginBottom: '24px' }}>
@@ -380,44 +414,61 @@ export default function LeavesDashboard() {
                         </Tag>
                       </td>
                       <td style={{ padding: '12px 16px', textAlign: 'center' }}>
-                        {r.status === 'pending' && (
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                            <button
-                              className="btn btn-primary"
-                              style={{ fontSize: '14.5px', padding: '4px 10px' }}
-                              onClick={() => approveMutation.mutate(r.id)}
-                              disabled={approveMutation.isPending}
-                            >
-                              Approve
-                            </button>
-                            <button
-                              className="btn btn-secondary"
-                              style={{ fontSize: '14.5px', padding: '4px 10px', color: '#ef4444' }}
-                              onClick={() => {
-                                const reason = window.prompt('Reason for rejection:') || 'Disapproved by supervisor';
-                                api(`/leaves/requests/${r.id}/reject`, { method: 'POST', body: { rejectionReason: reason } }).then(() => {
-                                  queryClient.invalidateQueries({ queryKey: ['leave-balances'] });
-                                  queryClient.invalidateQueries({ queryKey: ['leave-requests'] });
-                                });
-                              }}
-                              disabled={approveMutation.isPending || cancelMutation.isPending}
-                            >
-                              Reject
-                            </button>
-                            <button
-                              className="btn btn-secondary"
-                              style={{ fontSize: '14.5px', padding: '4px 10px', color: '#94a3b8' }}
-                              onClick={() => {
-                                if (window.confirm('Are you sure you want to cancel this pending leave application?')) {
-                                  cancelMutation.mutate(r.id);
-                                }
-                              }}
-                              disabled={approveMutation.isPending || cancelMutation.isPending}
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        )}
+                        {r.status === 'pending' && (() => {
+                          const reqOwnerId = r.employee_id || r.employeeId;
+                          const isOwn = !reqOwnerId || reqOwnerId === me.data?.id;
+                          const canApproveOrReject = isHrAdmin || (isManager && !isOwn);
+                          const canCancel = isOwn || isHrAdmin;
+                          const isBusy =
+                            approveMutation.isPending ||
+                            rejectMutation.isPending ||
+                            cancelMutation.isPending;
+                          return (
+                            <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
+                              {canApproveOrReject && (
+                                <>
+                                  <button
+                                    className="btn btn-primary"
+                                    style={{ fontSize: '14.5px', padding: '4px 10px' }}
+                                    onClick={() => approveMutation.mutate(r.id)}
+                                    disabled={isBusy}
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    className="btn btn-secondary"
+                                    style={{ fontSize: '14.5px', padding: '4px 10px', color: '#ef4444' }}
+                                    onClick={() => {
+                                      const reason = window.prompt('Reason for rejection:');
+                                      if (reason === null) return;
+                                      rejectMutation.mutate({
+                                        requestId: r.id,
+                                        rejectionReason: reason.trim() || 'Disapproved by supervisor',
+                                      });
+                                    }}
+                                    disabled={isBusy}
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {canCancel && (
+                                <button
+                                  className="btn btn-secondary"
+                                  style={{ fontSize: '14.5px', padding: '4px 10px', color: '#94a3b8' }}
+                                  onClick={() => {
+                                    if (window.confirm('Are you sure you want to cancel this pending leave application?')) {
+                                      cancelMutation.mutate(r.id);
+                                    }
+                                  }}
+                                  disabled={isBusy}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   ))

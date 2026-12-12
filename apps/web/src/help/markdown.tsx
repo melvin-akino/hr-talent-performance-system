@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 import { DIAGRAMS } from './diagrams';
+import { safeHref } from '../lib/safe-url';
 
 /**
  * A markdown renderer for exactly the subset the bundled help uses.
@@ -61,8 +62,10 @@ export function inline(text: string, keyPrefix = ''): ReactNode[] {
       // from the drawer, so they render as plain emphasis rather than a link
       // that goes nowhere.
       if (href!.startsWith('#')) return <em key={key}>{label}</em>;
+      const safe = safeHref(href);
+      if (!safe) return <span key={key}>{label}</span>;
       return (
-        <a key={key} href={href} target="_blank" rel="noreferrer noopener">{label}</a>
+        <a key={key} href={safe} target="_blank" rel="noreferrer noopener">{label}</a>
       );
     }
 
