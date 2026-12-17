@@ -3,7 +3,7 @@ import { SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { DbService } from '../db/db.service';
 import { config } from '../config/config';
-import { verifyPasswordConstantTime } from '../common/crypto';
+import { verifyPasswordConstantTime, hashPassword } from '../common/crypto';
 import { logger } from '../common/logger';
 
 export interface TenantFeatures {
@@ -29,6 +29,7 @@ export class AuthService {
 
   async login(email: string, pass: string): Promise<{
     token: string;
+    mustChangePassword: boolean;
     employee: { id: string; firstName: string; lastName: string; email: string; employeeNo: string };
     organization: { id: string; name: string; code: string; slug: string; status: string; planTier: string };
     roles: string[];
@@ -73,8 +74,8 @@ export class AuthService {
       throw new UnauthorizedException('Company account is inactive. Please contact platform administrator.');
     }
 
-    // Fetch user roles & active tenant features
-    const { roles, features } = await this.db.withSystemContext(requestId, async (client) => {
+    // Fetch user roles, password lifecycle state & active tenant features
+    const { roles, features, mustChangePassword } = await this.db.withSystemContext(requestId, async (client) => {
       // 1. Roles
       const roleRes = await client.query<{ code: string }>(
         `SELECT code FROM app.get_user_roles_for_auth($1, $2)`,
@@ -87,11 +88,18 @@ export class AuthService {
         [record.org_id],
       );
 
+      // 3. Password lifecycle flag
+      const pwStateRes = await client.query<{ must_change_password: boolean }>(
+        `SELECT must_change_password FROM app.get_user_password_state($1)`,
+        [record.employee_id],
+      );
+
       // Update last login
       await client.query(`SELECT app.record_user_login($1)`, [record.employee_id]);
 
       return {
         roles: roleRes.rows.map((r) => r.code),
+        mustChangePassword: pwStateRes.rows[0]?.must_change_password ?? false,
         features: featRes.rows[0] ?? {
           feature_core_hr: true,
           feature_performance: true,
@@ -123,6 +131,7 @@ export class AuthService {
 
     return {
       token,
+      mustChangePassword,
       employee: {
         id: record.employee_id,
         firstName: record.first_name,
@@ -179,12 +188,18 @@ export class AuthService {
         [emp.org_id],
       );
 
+      const pwStateRes = await client.query<{ must_change_password: boolean }>(
+        `SELECT must_change_password FROM app.get_user_password_state($1)`,
+        [employeeId],
+      );
+
       return {
         id: emp.id,
         firstName: emp.first_name,
         lastName: emp.last_name,
         email: emp.work_email,
         employeeNo: emp.employee_no,
+        mustChangePassword: pwStateRes.rows[0]?.must_change_password ?? false,
         organization: {
           id: emp.org_id,
           name: emp.org_name,
@@ -197,5 +212,47 @@ export class AuthService {
         features: featRes.rows[0],
       };
     });
+  }
+
+  async changePassword(
+    employeeId: string,
+    currentPassword: string,
+    newPassword: string,
+    requestId: string,
+  ): Promise<{ updated: true }> {
+    if (currentPassword === newPassword) {
+      throw new BadRequestException('New password must be different from your current password');
+    }
+
+    const state = await this.db.withSystemContext(requestId, async (client) => {
+      const res = await client.query<{
+        employee_id: string;
+        password_hash: string;
+        is_verified: boolean;
+      }>(`SELECT employee_id, password_hash, is_verified FROM app.get_user_password_state($1)`, [
+        employeeId,
+      ]);
+      return res.rows[0] ?? null;
+    });
+
+    const matches = await verifyPasswordConstantTime(currentPassword, state?.password_hash);
+    if (!state || !state.is_verified || !matches) {
+      throw new UnauthorizedException('Current password is incorrect');
+    }
+
+    const newHash = await hashPassword(newPassword);
+    const updated = await this.db.withSystemContext(requestId, async (client) => {
+      const res = await client.query<{ updated: boolean }>(
+        `SELECT app.update_own_password($1, $2) AS updated`,
+        [employeeId, newHash],
+      );
+      return Boolean(res.rows[0]?.updated);
+    });
+
+    if (!updated) {
+      throw new BadRequestException('Unable to update password for inactive credential');
+    }
+
+    return { updated: true };
   }
 }

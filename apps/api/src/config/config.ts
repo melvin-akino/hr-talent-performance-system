@@ -53,13 +53,28 @@ const schema = z.object({
    * queue durably in the outbox and are delivered once a relay is configured.
    * Refusing to boot would make email a hard dependency of goal-setting.
    */
-  SMTP_HOST: z.string().min(1).optional(),
-  SMTP_PORT: z.coerce.number().int().positive().default(25),
-  SMTP_USER: z.string().min(1).optional(),
-  SMTP_PASSWORD: z.string().optional(),
+  SMTP_HOST: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().min(1).optional(),
+  ),
+  SMTP_PORT: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.coerce.number().int().positive().default(25),
+  ),
+  SMTP_USER: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().min(1).optional(),
+  ),
+  SMTP_PASSWORD: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().optional(),
+  ),
   /** Internal relays on port 25 frequently offer no TLS at all. */
   SMTP_IGNORE_TLS: z.coerce.boolean().default(false),
-  MAIL_FROM: z.string().default('HR System <no-reply@localhost>'),
+  MAIL_FROM: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().default('HR System <no-reply@localhost>'),
+  ),
 
   NOTIFY_POLL_MS: z.coerce.number().int().positive().default(15_000),
   NOTIFY_BATCH: z.coerce.number().int().positive().max(500).default(50),

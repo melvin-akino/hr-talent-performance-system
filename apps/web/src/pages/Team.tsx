@@ -278,7 +278,7 @@ export default function Team() {
                           </Link>
                           <span style={{ fontSize: 15, opacity: 0.65 }}>
                             {g.employeeName}
-                            {g.asOf ? ` &bull; as of ${g.asOf}` : ''}
+                            {g.asOf ? ` • as of ${g.asOf}` : ''}
                           </span>
                         </div>
                         {g.comment && (

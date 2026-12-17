@@ -157,6 +157,7 @@ fi
 say "Configuring"
 
 gen() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32; }
+gen48() { LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 48; }
 
 if [ -f .env ]; then
   ok ".env exists — leaving it alone"
@@ -184,6 +185,9 @@ KEYCLOAK_ADMIN=kcadmin
 KEYCLOAK_ADMIN_PASSWORD=$(gen)
 KEYCLOAK_REALM=hr
 OIDC_AUDIENCE=hr-system
+
+JWT_SECRET=$(gen48)
+SUPERADMIN_SECRET=$(gen48)
 
 LOG_LEVEL=info
 ENVEOF

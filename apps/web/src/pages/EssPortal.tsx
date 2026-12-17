@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, currentUser, resolveApiPath } from '../auth';
+import { api, currentUser, oidcEnabled, resolveApiPath } from '../auth';
 import type { Employee } from '../types';
 import { ErrorNote, Spinner } from '../components/ui';
 import { Btn, Card, EmptyState, PageHead, Section, Tag } from '../components/ds';
@@ -103,8 +103,21 @@ export default function EssPortal() {
   const [reqReason, setReqReason] = useState('');
   const [reqFields, setReqFields] = useState<Record<string, string>>({});
 
-  // COE state
+  // COE & Security state
   const [includeComp, setIncludeComp] = useState(false);
+  const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
+  const [pwClientError, setPwClientError] = useState<string | null>(null);
+  const [pwSuccess, setPwSuccess] = useState<string | null>(null);
+
+  const changePasswordMut = useMutation({
+    mutationFn: (payload: { currentPassword: string; newPassword: string }) =>
+      api<{ updated: boolean }>('/auth/change-password', { method: 'POST', body: payload }),
+    onSuccess: () => {
+      setPwClientError(null);
+      setPwSuccess('Your password has been updated.');
+      setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    },
+  });
 
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<Employee>('/employees/me') });
   const roles = me.data?.roles ?? [];
@@ -419,6 +432,71 @@ export default function EssPortal() {
               </div>
             </Card>
           </div>
+
+          {/* Account Security — Password Change (native SaaS login) */}
+          {!oidcEnabled && (
+            <Card kicker="Account Security — Change Password">
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', marginTop: 8 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: 4 }}>Current Password</label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={pwForm.currentPassword}
+                    onChange={(e) => { setPwSuccess(null); setPwClientError(null); setPwForm({ ...pwForm, currentPassword: e.target.value }); }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: 4 }}>New Password (min 12 chars)</label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={pwForm.newPassword}
+                    onChange={(e) => { setPwSuccess(null); setPwClientError(null); setPwForm({ ...pwForm, newPassword: e.target.value }); }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', marginBottom: 4 }}>Confirm New Password</label>
+                  <input
+                    type="password"
+                    className="input"
+                    value={pwForm.confirmPassword}
+                    onChange={(e) => { setPwSuccess(null); setPwClientError(null); setPwForm({ ...pwForm, confirmPassword: e.target.value }); }}
+                  />
+                </div>
+              </div>
+              <ErrorNote error={pwClientError || changePasswordMut.error} />
+              {pwSuccess && (
+                <div className="hr-note" style={{ marginTop: 10, borderColor: 'var(--color-accent)' }}>
+                  {pwSuccess}
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <Btn
+                  variant="secondary"
+                  disabled={changePasswordMut.isPending || !pwForm.currentPassword || !pwForm.newPassword}
+                  onClick={() => {
+                    if (pwForm.newPassword.length < 12) {
+                      setPwClientError('New password must be at least 12 characters long.');
+                      return;
+                    }
+                    if (pwForm.newPassword !== pwForm.confirmPassword) {
+                      setPwClientError('New password and confirmation do not match.');
+                      return;
+                    }
+                    setPwClientError(null);
+                    setPwSuccess(null);
+                    changePasswordMut.mutate({
+                      currentPassword: pwForm.currentPassword,
+                      newPassword: pwForm.newPassword,
+                    });
+                  }}
+                >
+                  {changePasswordMut.isPending ? 'Updating...' : 'Update Password'}
+                </Btn>
+              </div>
+            </Card>
+          )}
 
           {/* Submit Profile Update Request */}
           <Card kicker="Request HR Data Update">

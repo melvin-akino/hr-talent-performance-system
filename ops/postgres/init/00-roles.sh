@@ -22,36 +22,46 @@ for required in POSTGRES_APP_PASSWORD POSTGRES_MIGRATOR_PASSWORD KEYCLOAK_DB_PAS
   fi
 done
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
+psql -v ON_ERROR_STOP=1 \
+  --username "$POSTGRES_USER" \
+  --dbname "$POSTGRES_DB" \
+  --set=mig_user="${POSTGRES_MIGRATOR_USER:-hr_migrator}" \
+  --set=mig_pw="$POSTGRES_MIGRATOR_PASSWORD" \
+  --set=app_user="${POSTGRES_APP_USER:-hr_app}" \
+  --set=app_pw="$POSTGRES_APP_PASSWORD" \
+  --set=db_name="$POSTGRES_DB" \
+  --set=kc_user="${KEYCLOAK_DB_USER:-keycloak}" \
+  --set=kc_pw="$KEYCLOAK_DB_PASSWORD" \
+  --set=kc_db="${KEYCLOAK_DB:-keycloak}" <<-'EOSQL'
   -- BYPASSRLS is required for two operator paths only: migrations, and the
   -- bulk employee import (which has no authenticated user by definition).
   -- This role must NEVER appear in the API's DATABASE_URL.
-  CREATE ROLE ${POSTGRES_MIGRATOR_USER:-hr_migrator}
-    LOGIN BYPASSRLS PASSWORD '${POSTGRES_MIGRATOR_PASSWORD}';
-  CREATE ROLE ${POSTGRES_APP_USER:-hr_app}
-    LOGIN PASSWORD '${POSTGRES_APP_PASSWORD}';
+  CREATE ROLE :"mig_user"
+    LOGIN BYPASSRLS PASSWORD :'mig_pw';
+  CREATE ROLE :"app_user"
+    LOGIN PASSWORD :'app_pw';
 
   -- Defensive: if someone later grants this role table ownership, RLS would
   -- silently stop applying. FORCE on each table (set in migrations) closes
   -- the owner-bypass hole; NOBYPASSRLS closes the attribute hole.
-  ALTER ROLE ${POSTGRES_APP_USER:-hr_app} NOBYPASSRLS;
+  ALTER ROLE :"app_user" NOBYPASSRLS;
 
-  GRANT ALL ON DATABASE ${POSTGRES_DB} TO ${POSTGRES_MIGRATOR_USER:-hr_migrator};
-  GRANT CONNECT ON DATABASE ${POSTGRES_DB} TO ${POSTGRES_APP_USER:-hr_app};
+  GRANT ALL ON DATABASE :"db_name" TO :"mig_user";
+  GRANT CONNECT ON DATABASE :"db_name" TO :"app_user";
 
   -- PostgreSQL 15+ no longer grants CREATE on schema public to PUBLIC, and
   -- database-level GRANT ALL does NOT imply schema-level CREATE. Without this
   -- the very first migration fails with "permission denied for schema public".
   -- Ownership (rather than a bare GRANT) also makes hr_migrator the owner of
   -- every table it creates, which is what FORCE ROW LEVEL SECURITY assumes.
-  ALTER SCHEMA public OWNER TO ${POSTGRES_MIGRATOR_USER:-hr_migrator};
-  GRANT USAGE ON SCHEMA public TO ${POSTGRES_APP_USER:-hr_app};
+  ALTER SCHEMA public OWNER TO :"mig_user";
+  GRANT USAGE ON SCHEMA public TO :"app_user";
 
   -- Keycloak gets its own database, fully separate from HR data.
-  CREATE ROLE ${KEYCLOAK_DB_USER:-keycloak}
-    LOGIN PASSWORD '${KEYCLOAK_DB_PASSWORD}';
-  CREATE DATABASE ${KEYCLOAK_DB:-keycloak}
-    OWNER ${KEYCLOAK_DB_USER:-keycloak};
+  CREATE ROLE :"kc_user"
+    LOGIN PASSWORD :'kc_pw';
+  CREATE DATABASE :"kc_db"
+    OWNER :"kc_user";
 
   -- Public schema is not a dumping ground.
   REVOKE ALL ON SCHEMA public FROM PUBLIC;

@@ -11,10 +11,11 @@
 #   ./restore-drill.sh [path-to-dump]
 set -euo pipefail
 
-BACKUP_DIR="${BACKUP_DIR:-/var/backups/hr-system}"
-DUMP="${1:-$(ls -t "${BACKUP_DIR}"/hr-*.dump 2>/dev/null | head -n1 || true)}"
+BACKUP_DIR="${BACKUP_DIR:-/home/ubuntu/backups/hr-system}"
+DUMP="${1:-$(ls -t "${BACKUP_DIR}"/hr-*.dump "${BACKUP_DIR}"/hr-saas-*.dump 2>/dev/null | head -n1 || true)}"
 DRILL_CONTAINER="hr-restore-drill-$$"
 DRILL_PASSWORD="drill-$(head -c 12 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')"
+DRILL_MEM="${DRILL_MEM:-160m}"
 
 log() { echo "[$(date -Is)] $*"; }
 cleanup() { docker rm -f "$DRILL_CONTAINER" >/dev/null 2>&1 || true; }
@@ -32,6 +33,7 @@ log "restoring ${DUMP} into a scratch container"
 START=$(date +%s)
 
 docker run -d --name "$DRILL_CONTAINER" \
+  --memory="$DRILL_MEM" \
   -e POSTGRES_PASSWORD="$DRILL_PASSWORD" \
   -e POSTGRES_DB=hr_drill \
   postgres:16-alpine >/dev/null
@@ -63,8 +65,9 @@ verify() {
   fi
 }
 
+verify "organizations present"  "SELECT count(*) FROM organization"     ">0"
 verify "employees present"      "SELECT count(*) FROM employee"        ">0"
-verify "reporting lines present" "SELECT count(*) FROM reporting_line" ">0"
+verify "migrations recorded"    "SELECT count(*) FROM schema_migration" ">0"
 verify "audit history present"  "SELECT count(*) FROM audit_log"       ">0"
 verify "RLS still enabled"      \
   "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND rowsecurity" ">0"

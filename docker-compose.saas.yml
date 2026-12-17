@@ -77,6 +77,12 @@ services:
       SUPERADMIN_SECRET: ${SUPERADMIN_SECRET}
       NODE_OPTIONS: "--max-old-space-size=180"
       LOG_LEVEL: ${LOG_LEVEL:-info}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-25}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_IGNORE_TLS: ${SMTP_IGNORE_TLS:-false}
+      MAIL_FROM: ${MAIL_FROM:-HR System <no-reply@hr.summitlogicsolutions.com>}
     depends_on:
       postgres:
         condition: service_healthy

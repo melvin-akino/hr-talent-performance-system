@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Performance and Talent Management System | Summit Logic Solutions</title>
-  <meta name="description" content="An on-premise performance management system for mid-sized and large organisations: targets, KPIs, evaluations, 360 peer input, competencies, and talent calibration.">
+  <title>Summit HR Enterprise Platform | Core HRIS, PH Payroll, Attendance &amp; Performance</title>
+  <meta name="description" content="Multi-tenant enterprise HRIS and Philippine payroll platform with PostgreSQL Row-Level Security: Core HR &amp; 201 Vault, Time &amp; Attendance, Statutory Leaves, TRAIN/SSS/PhilHealth/Pag-IBIG Payroll, Performance Calibration, and ESS.">
   <meta name="theme-color" content="#2c455d">
   <link rel="icon" type="image/png" sizes="32x32" href="/landing/favicon-32.png">
   <link rel="apple-touch-icon" href="/landing/apple-touch-icon.png">
@@ -24,12 +24,12 @@
       <div class="flex items-center gap-3">
         <span class="inline-flex items-center gap-1.5 font-medium text-slate-200">
           <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-          Host Node: On-Premise Internal Network
+          Deployment: Multi-Tenant Enterprise SaaS &amp; Private Cloud
         </span>
         <span class="text-slate-600">|</span>
-        <span class="text-slate-400 hidden sm:inline">Row-Level Security: Active (PostgreSQL)</span>
+        <span class="text-slate-400 hidden sm:inline">Row-Level Security: Enforced (PostgreSQL)</span>
         <span class="text-slate-600 hidden sm:inline">|</span>
-        <span class="text-slate-400 hidden md:inline">Directory Auth: Active Directory / LDAP</span>
+        <span class="text-slate-400 hidden md:inline">Auth: Scrypt JWT &amp; Enterprise OIDC SSO</span>
       </div>
       <div class="flex items-center gap-4 text-slate-400">
         <a href="#boundaries" class="hover:text-slate-200 transition-colors">Design Boundaries</a>
@@ -51,9 +51,9 @@
         <span class="hidden sm:block h-8 w-px bg-slate-200" aria-hidden="true"></span>
         <div class="hidden sm:block">
           <a href="/" class="text-lg font-bold text-slate-900 tracking-tight block leading-tight">
-            Performance & Talent Management System
+            Summit HR Enterprise Suite
           </a>
-          <span class="text-xs text-slate-500 font-medium">Enterprise Edition</span>
+          <span class="text-xs text-slate-500 font-medium">HRIS • PH Payroll • Performance</span>
         </div>
       </div>
 
@@ -85,20 +85,20 @@
           Enterprise Portal & Solution Overview
         </div>
         <h1 class="text-4xl sm:text-5xl font-extrabold text-slate-900 tracking-tight leading-[1.15] mb-5">
-          Structured performance management on your own hardware.
+          Unified Core HR, Timekeeping, Philippine Payroll, and Performance on RLS.
         </h1>
         <p class="text-lg text-slate-600 leading-relaxed mb-8">
-          An on-premise system built for mid-sized and large organizations (200 to 1,500 staff): targets and KPIs, calibrated evaluations, peer input, competencies, and talent development. Installed on your server, with all records staying strictly inside your network.
+          Built for Philippine multi-branch organizations: 201 employee files, biometric kiosk &amp; shift rostering, DOLE statutory leaves, TRAIN/SSS/PhilHealth/Pag-IBIG payroll &amp; BIR 2316/1601-C generation, calibrated appraisals, ESS, and Maker-Checker governance—isolated at the database row level.
         </p>
 
         <!-- Actions -->
         <div class="flex flex-wrap items-center gap-4">
           <a href="/home" class="px-5 py-2.5 rounded text-sm font-semibold text-white bg-[#2c455d] hover:bg-[#1d2d3d] transition-colors shadow-sm flex items-center gap-2">
-            <span>Access System via Corporate Directory</span>
+            <span>Sign In to Workspace</span>
             <span class="text-slate-300">→</span>
           </a>
           <a href="#capabilities" class="px-4 py-2.5 rounded text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors">
-            Explore System Capabilities
+            Explore Suite Modules
           </a>
         </div>
       </div>
@@ -106,27 +106,27 @@
       <!-- Core Design Commitments (Boxed Bar) -->
       <div class="mt-14 pt-8 border-t border-slate-200 grid sm:grid-cols-2 lg:grid-cols-4 gap-6 text-sm">
         <div>
-          <div class="font-bold text-slate-900 mb-1">Access at the Record Level</div>
+          <div class="font-bold text-slate-900 mb-1">Kernel-Level Data Isolation</div>
           <p class="text-xs text-slate-500 leading-normal">
-            PostgreSQL Row-Level Security ensures records you are not entitled to see cannot be returned by any query or report.
+            PostgreSQL Row-Level Security scopes every employee, payroll run, leave, and review query strictly to tenant and role authority.
           </p>
         </div>
         <div>
-          <div class="font-bold text-slate-900 mb-1">Single Sign-On Only</div>
+          <div class="font-bold text-slate-900 mb-1">Flexible Identity &amp; MFA</div>
           <p class="text-xs text-slate-500 leading-normal">
-            Authenticates directly against Active Directory or LDAP. The system never sees or stores passwords.
+            Supports hardened scrypt/JWT SaaS credentials as well as Keycloak/Active Directory OIDC single sign-on for enterprise deployments.
           </p>
         </div>
         <div>
-          <div class="font-bold text-slate-900 mb-1">Historical Immutability</div>
+          <div class="font-bold text-slate-900 mb-1">PH Statutory &amp; Maker-Checker</div>
           <p class="text-xs text-slate-500 leading-normal">
-            Rules and forms are versioned. Revising next year’s appraisal template cannot alter ratings already completed.
+            Computes SSS WISP, PhilHealth, Pag-IBIG, TRAIN withholding tax, and 13th month pay with independent preparer/approver controls.
           </p>
         </div>
         <div>
-          <div class="font-bold text-slate-900 mb-1">Complete Data Custody</div>
+          <div class="font-bold text-slate-900 mb-1">Zero External Cloud Bloat</div>
           <p class="text-xs text-slate-500 leading-normal">
-            Your data is stored in standard, open formats on your server. No telemetry, no external cloud dependencies.
+            Self-contained assets, encrypted automated database dumps, verifiable restore drills, and modular feature licensing per organization.
           </p>
         </div>
       </div>
@@ -248,6 +248,40 @@
           </div>
         </div>
 
+        <!-- Card 7 -->
+        <div class="bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-mono text-slate-400 mb-2">07 / TIME &amp; LEAVES</div>
+            <h4 class="text-lg font-bold text-slate-900 mb-2">Attendance, Paired Kiosk &amp; Statutory Leaves</h4>
+            <p class="text-xs text-slate-600 leading-relaxed mb-4">
+              End-to-end daily time recording with paired terminal punch links, DOLE holiday/OT/night-differential calculation, shift swaps, OB trips, and leave ledgers.
+            </p>
+            <ul class="text-xs text-slate-500 space-y-1.5 list-disc pl-4">
+              <li>Token-paired tablet/browser biometric PIN kiosk</li>
+              <li>Automated overlap prevention &amp; atomic leave deduction</li>
+              <li>SIL, Maternity, Paternity, Solo Parent &amp; VAWC rules</li>
+              <li>Disciplinary NTE tracking &amp; meal voucher logs</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Card 8 -->
+        <div class="bg-white p-6 rounded-lg border border-slate-200 shadow-sm flex flex-col justify-between">
+          <div>
+            <div class="text-xs font-mono text-slate-400 mb-2">08 / PAYROLL &amp; ESS</div>
+            <h4 class="text-lg font-bold text-slate-900 mb-2">PH Payroll Engine, Bank Files &amp; 201 Vault</h4>
+            <p class="text-xs text-slate-600 leading-relaxed mb-4">
+              Automated quindena/monthly computation covering SSS WISP, PhilHealth, Pag-IBIG, TRAIN withholding, 13th-month accruals, loans, retro pay, and offboarding final pay.
+            </p>
+            <ul class="text-xs text-slate-500 space-y-1.5 list-disc pl-4">
+              <li>Strict Maker-Checker approval &amp; atomic disbursement</li>
+              <li>BPI/BDO/UnionBank CSV &amp; BIR 2316 / 1601-C / 1604-C</li>
+              <li>201 Document Vault with MIME &amp; magic-byte verification</li>
+              <li>Employee Self-Service COE, payslips &amp; clearance</li>
+            </ul>
+          </div>
+        </div>
+
       </div>
     </div>
   </section>
@@ -351,8 +385,8 @@
               <span class="text-slate-500">Returning "forbidden" confirms that a record exists. For appraisal records, confirming existence is itself a privacy disclosure.</span>
             </div>
             <div class="p-3.5 rounded bg-white border border-slate-200">
-              <strong class="text-slate-900 block mb-0.5">Zero stored passwords</strong>
-              <span class="text-slate-500">Delegates sign-in to your Active Directory / LDAP. Deactivating a departed employee in the company directory immediately terminates access here.</span>
+              <strong class="text-slate-900 block mb-0.5">Hardened Multi-Tenant Credential &amp; SSO Isolation</strong>
+              <span class="text-slate-500">Supports OIDC enterprise SSO or per-tenant scrypt authentication with automatic credential revocation upon employee separation.</span>
             </div>
           </div>
         </div>
@@ -400,21 +434,21 @@
           </dl>
 
           <div class="mt-6 pt-4 border-t border-slate-100 text-xs text-slate-500 leading-relaxed">
-            <strong class="text-slate-700">Test Assurance:</strong> 742 logic tests, 138 browser UI tests, and 14 end-to-end integration tests run against an actual database instance during every release build.
+            <strong class="text-slate-700">Automated Verification:</strong> Full API Testcontainers integration suites (covering PostgreSQL RLS, PH Payroll, Attendance, Leaves, ESS, and security hardening) and Web UI test suites run against real schemas prior to deployment.
           </div>
         </div>
       </div>
     </div>
   </section>
 
-  <!-- Section 4: Deliberate Boundaries (Honest Exclusions) -->
+  <!-- Section 4: Modular Governance & Scope Boundaries -->
   <section id="boundaries" class="py-16 bg-white border-b border-slate-200">
     <div class="max-w-6xl mx-auto px-4 sm:px-6">
       <div class="max-w-3xl mb-8">
-        <h2 class="text-xs font-bold uppercase tracking-wider text-[#2c455d] mb-1">Scope Clarity</h2>
-        <h3 class="text-2xl sm:text-3xl font-bold text-slate-900">What the system deliberately does not do</h3>
+        <h2 class="text-xs font-bold uppercase tracking-wider text-[#2c455d] mb-1">Governance &amp; Licensing</h2>
+        <h3 class="text-2xl sm:text-3xl font-bold text-slate-900">Strict Separation of Duties &amp; Modular Licensing</h3>
         <p class="text-sm text-slate-600 mt-2">
-          These boundaries are explicit architectural choices rather than oversights. Keeping them separate protects personnel data privacy and avoids software bloat.
+          Sensitive payroll, statutory, and HR controls are separated by tenant feature flags, role-based access, and database RLS rather than relying on UI-only hiding.
         </p>
       </div>
 
@@ -422,34 +456,34 @@
         <table class="w-full text-left text-xs">
           <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
             <tr>
-              <th class="py-3 px-4 w-1/4">Excluded Function</th>
-              <th class="py-3 px-4">Design Rationale & How It Is Handled</th>
+              <th class="py-3 px-4 w-1/4">Governance Control</th>
+              <th class="py-3 px-4">How It Is Enforced</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-200 text-slate-600">
             <tr>
-              <td class="py-3 px-4 font-semibold text-slate-900">Payroll Calculation</td>
-              <td class="py-3 px-4">Payroll carries different statutory tax calculations and reporting obligations. The system integrates via exports; it does not process payroll.</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">Payroll Maker-Checker</td>
+              <td class="py-3 px-4">Preparers who compute a payroll run cannot self-approve or release disbursement; a second authorized HR Administrator must approve.</td>
             </tr>
             <tr>
-              <td class="py-3 px-4 font-semibold text-slate-900">Daily Biometric Attendance</td>
-              <td class="py-3 px-4">Where attendance affects an evaluation score, it receives a summary count for the period rather than raw daily clock records.</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">Compensation Confidentiality</td>
+              <td class="py-3 px-4">Pay rates, TIN/SSS/PhilHealth/Pag-IBIG numbers, loans, and statutory summaries remain inaccessible to peers and general supervisors unless authorized.</td>
             </tr>
             <tr>
-              <td class="py-3 px-4 font-semibold text-slate-900">Leave Management</td>
-              <td class="py-3 px-4">Leave approvals and balances stay in dedicated time-off software; period counts feed into reviews where required.</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">No Self-Approval Workflows</td>
+              <td class="py-3 px-4">Non-HR staff cannot approve their own leave applications, expense claims, timesheet adjustments, or profile change requests.</td>
             </tr>
             <tr>
-              <td class="py-3 px-4 font-semibold text-slate-900">Salary & Compensation Figures</td>
-              <td class="py-3 px-4">There is no salary field in the database. Appraisals are reviewed by many supervisors; holding pay numbers would drastically widen exposure.</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">Validated 201 File Vault</td>
+              <td class="py-3 px-4">Uploads enforce allowlisted document/image formats, magic-byte inspection, and per-employee policy acknowledgement ledgers.</td>
             </tr>
             <tr>
-              <td class="py-3 px-4 font-semibold text-slate-900">Government ID Numbers</td>
-              <td class="py-3 px-4">No SSS, TIN, PhilHealth, or Pag-IBIG numbers are stored. Their complete absence eliminates major statutory breach liabilities under data privacy laws.</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">Kiosk Device Pairing</td>
+              <td class="py-3 px-4">Biometric punch stations operate with tenant-scoped signed device tokens, 4–8 digit scrypt-hashed PINs, and server-derived timestamps.</td>
             </tr>
             <tr>
-              <td class="py-3 px-4 font-semibold text-slate-900">Direct Document/File Hosting</td>
-              <td class="py-3 px-4">Portfolios and work evidence are referenced by URL link to your existing corporate document stores (Google Drive, SharePoint, or internal network shares).</td>
+              <td class="py-3 px-4 font-semibold text-slate-900">Per-Tenant Feature Toggles</td>
+              <td class="py-3 px-4">Organizations enable only the modules they license (Core HR, Performance, Leaves, Timekeeping, PH Payroll, Bank Files, BIR Reports).</td>
             </tr>
           </tbody>
         </table>
@@ -499,19 +533,19 @@
              alt="Summit Logic Tech Business Solutions Corp."
              class="h-9 w-auto" decoding="async" loading="lazy">
         <span class="text-slate-600" aria-hidden="true">·</span>
-        <span>Performance and Talent Management System</span>
+        <span>Summit HR Enterprise Suite</span>
       </div>
 
       <div class="flex items-center gap-6 text-slate-400">
         <a href="#overview" class="hover:text-slate-200">Overview</a>
         <a href="#capabilities" class="hover:text-slate-200">Capabilities</a>
         <a href="#technical" class="hover:text-slate-200">Architecture</a>
-        <a href="#boundaries" class="hover:text-slate-200">Boundaries</a>
+        <a href="#boundaries" class="hover:text-slate-200">Governance</a>
         <a href="/home" class="text-slate-200 font-semibold hover:underline">Portal Login</a>
       </div>
 
       <div class="text-slate-500">
-        © 2026 Summit Logic Solutions. On-Premise Enterprise Edition.
+        © 2026 Summit Logic Solutions. Enterprise SaaS &amp; Private Cloud Edition.
       </div>
     </div>
   </footer>

@@ -34,16 +34,15 @@ export class FeatureGuard implements CanActivate {
     const employeeId = req.auth?.employeeId;
     if (!employeeId) return false;
 
-    // Resolve tenant feature enablement
+    // Resolve tenant feature enablement via narrow SECURITY DEFINER lookup
     const isEnabled = await this.db.withSystemContext(randomUUID(), async (client) => {
       let orgId = req.auth?.orgId;
       if (!orgId) {
-        await client.query(`SELECT set_config('app.is_superadmin', 'true', true)`);
-        const empRes = await client.query<{ org_id: string }>(
-          'SELECT org_id FROM employee WHERE id = $1',
+        const empRes = await client.query<{ org_id: string | null }>(
+          'SELECT app.lookup_employee_org($1) AS org_id',
           [employeeId],
         );
-        orgId = empRes.rows[0]?.org_id;
+        orgId = empRes.rows[0]?.org_id ?? undefined;
       }
       if (!orgId) return false;
 

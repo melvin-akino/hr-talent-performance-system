@@ -750,11 +750,16 @@ export class EssService {
       );
       if (!docRes.rows[0]) throw new NotFoundException('Document not found');
 
-      const ackRes = await client.query<{ acknowledgedAt: string }>(
+      await client.query(
         `INSERT INTO employee_document_acknowledgement (document_id, employee_id, org_id)
          VALUES ($1, $2, app.current_org_id())
-         ON CONFLICT (document_id, employee_id) DO UPDATE SET acknowledged_at = employee_document_acknowledgement.acknowledged_at
-         RETURNING document_id AS id, acknowledged_at AS "acknowledgedAt"`,
+         ON CONFLICT (document_id, employee_id) DO NOTHING`,
+        [id, ctx.employeeId],
+      );
+      const ackRes = await client.query<{ id: string; acknowledgedAt: string }>(
+        `SELECT document_id AS id, acknowledged_at AS "acknowledgedAt"
+           FROM employee_document_acknowledgement
+          WHERE document_id = $1 AND employee_id = $2`,
         [id, ctx.employeeId],
       );
       return ackRes.rows[0];

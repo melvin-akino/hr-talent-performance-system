@@ -1,5 +1,5 @@
 import { ThemeToggle } from './components/ds';
-import { useEffect, useState, type ReactElement } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { HOME_PATH } from './routes';
 import { useQuery } from '@tanstack/react-query';
@@ -13,49 +13,54 @@ import { HelpButton, HelpDrawer } from './components/HelpDrawer';
 
 import Login from './pages/auth/Login';
 import SuperadminLogin from './pages/superadmin/SuperadminLogin';
-import SuperadminDashboard from './pages/superadmin/SuperadminDashboard';
-import PayrollDashboard from './pages/payroll/PayrollDashboard';
-import ExecutiveDashboard from './pages/ExecutiveDashboard';
-import EmployeeDirectory from './pages/EmployeeDirectory';
-import EssPortal from './pages/EssPortal';
-import OffboardingDashboard from './pages/OffboardingDashboard';
-import OperationsHub from './pages/OperationsHub';
-import RecruitmentAndAudit from './pages/RecruitmentAndAudit';
-
 import MyGoals from './pages/MyGoals';
-import GoalDetail from './pages/GoalDetail';
-import NewGoal from './pages/NewGoal';
-import Team from './pages/Team';
-import HrConsole from './pages/HrConsole';
-import KpiLibrary from './pages/KpiLibrary';
-import Metrics from './pages/Metrics';
-import Evaluations from './pages/Evaluations';
-import EmployeeHistory from './pages/EmployeeHistory';
-import EmployeeGoals from './pages/EmployeeGoals';
-import Monitoring from './pages/Monitoring';
-import UnitDashboard from './pages/UnitDashboard';
-import Pips from './pages/Pips';
-import Reviews from './pages/Reviews';
-import ReviewForm from './pages/ReviewForm';
-import ReviewAdmin from './pages/ReviewAdmin';
-import Competencies from './pages/Competencies';
-import Setup from './pages/Setup';
-import Feedback from './pages/Feedback';
-import Notifications from './pages/Notifications';
-import Development from './pages/Development';
-import HelpCenter from './pages/HelpCenter';
-import Analytics from './pages/Analytics';
-import Reports from './pages/Reports';
-import Requests from './pages/Requests';
-import AttendanceDashboard from './pages/attendance/AttendanceDashboard';
-import KioskTerminal from './pages/attendance/KioskTerminal';
-import LeavesDashboard from './pages/leaves/LeavesDashboard';
-import MyPayslips from './pages/payroll/MyPayslips';
+
+const SuperadminDashboard = lazy(() => import('./pages/superadmin/SuperadminDashboard'));
+const PayrollDashboard = lazy(() => import('./pages/payroll/PayrollDashboard'));
+const ExecutiveDashboard = lazy(() => import('./pages/ExecutiveDashboard'));
+const EmployeeDirectory = lazy(() => import('./pages/EmployeeDirectory'));
+const EssPortal = lazy(() => import('./pages/EssPortal'));
+const OffboardingDashboard = lazy(() => import('./pages/OffboardingDashboard'));
+const OperationsHub = lazy(() => import('./pages/OperationsHub'));
+const RecruitmentAndAudit = lazy(() => import('./pages/RecruitmentAndAudit'));
+
+const GoalDetail = lazy(() => import('./pages/GoalDetail'));
+const NewGoal = lazy(() => import('./pages/NewGoal'));
+const Team = lazy(() => import('./pages/Team'));
+const HrConsole = lazy(() => import('./pages/HrConsole'));
+const KpiLibrary = lazy(() => import('./pages/KpiLibrary'));
+const Metrics = lazy(() => import('./pages/Metrics'));
+const Evaluations = lazy(() => import('./pages/Evaluations'));
+const EmployeeHistory = lazy(() => import('./pages/EmployeeHistory'));
+const EmployeeGoals = lazy(() => import('./pages/EmployeeGoals'));
+const Monitoring = lazy(() => import('./pages/Monitoring'));
+const UnitDashboard = lazy(() => import('./pages/UnitDashboard'));
+const Pips = lazy(() => import('./pages/Pips'));
+const Reviews = lazy(() => import('./pages/Reviews'));
+const ReviewForm = lazy(() => import('./pages/ReviewForm'));
+const ReviewAdmin = lazy(() => import('./pages/ReviewAdmin'));
+const Competencies = lazy(() => import('./pages/Competencies'));
+const Setup = lazy(() => import('./pages/Setup'));
+const Feedback = lazy(() => import('./pages/Feedback'));
+const Notifications = lazy(() => import('./pages/Notifications'));
+const Development = lazy(() => import('./pages/Development'));
+const HelpCenter = lazy(() => import('./pages/HelpCenter'));
+const Analytics = lazy(() => import('./pages/Analytics'));
+const Reports = lazy(() => import('./pages/Reports'));
+const Requests = lazy(() => import('./pages/Requests'));
+const AttendanceDashboard = lazy(() => import('./pages/attendance/AttendanceDashboard'));
+const KioskTerminal = lazy(() => import('./pages/attendance/KioskTerminal'));
+const LeavesDashboard = lazy(() => import('./pages/leaves/LeavesDashboard'));
+const MyPayslips = lazy(() => import('./pages/payroll/MyPayslips'));
 
 export default function App() {
   const location = useLocation();
   if (location.pathname === '/kiosk') {
-    return <KioskTerminal />;
+    return (
+      <Suspense fallback={<Spinner />}>
+        <KioskTerminal />
+      </Suspense>
+    );
   }
 
   const isAuthRoute =
@@ -65,12 +70,14 @@ export default function App() {
 
   if (isAuthRoute) {
     return (
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route path="/superadmin/login" element={<SuperadminLogin />} />
-        <Route path="/superadmin" element={<SuperadminDashboard />} />
-        <Route path="*" element={<Navigate to="/superadmin/login" replace />} />
-      </Routes>
+      <Suspense fallback={<Spinner />}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route path="/superadmin/login" element={<SuperadminLogin />} />
+          <Route path="/superadmin" element={<SuperadminDashboard />} />
+          <Route path="*" element={<Navigate to="/superadmin/login" replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -233,7 +240,8 @@ function Shell() {
         </div>
 
         <ScrollToTop />
-        <Routes>
+        <Suspense fallback={<Spinner />}>
+          <Routes>
           <Route path="/callback" element={<CallbackRedirect />} />
           <Route
             path={HOME_PATH}
@@ -360,7 +368,8 @@ function Shell() {
           <Route path="/evaluations" element={<Evaluations />} />
           <Route path="/help" element={<HelpCenter />} />
           <Route path="*" element={<p className="text-muted">Page not found.</p>} />
-        </Routes>
+          </Routes>
+        </Suspense>
       </main>
 
       <HelpDrawer open={helpOpen} onClose={() => setHelpOpen(false)}
