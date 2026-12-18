@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useState, type ReactElement } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { HOME_PATH } from './routes';
 import { useQuery } from '@tanstack/react-query';
-import { api, completeSigninIfCallback, currentUser, signInAndReturnHere, logout } from './auth';
+import { api, completeSigninIfCallback, currentUser, oidcEnabled, signInAndReturnHere, logout } from './auth';
 import { PeriodProvider, usePeriod } from './PeriodContext';
 import type { Employee } from './types';
 import { ErrorNote, Spinner } from './components/ui';
@@ -52,6 +52,9 @@ const AttendanceDashboard = lazy(() => import('./pages/attendance/AttendanceDash
 const KioskTerminal = lazy(() => import('./pages/attendance/KioskTerminal'));
 const LeavesDashboard = lazy(() => import('./pages/leaves/LeavesDashboard'));
 const MyPayslips = lazy(() => import('./pages/payroll/MyPayslips'));
+const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/auth/ResetPassword'));
+const ForcePasswordChange = lazy(() => import('./pages/auth/ForcePasswordChange'));
 
 export default function App() {
   const location = useLocation();
@@ -65,6 +68,8 @@ export default function App() {
 
   const isAuthRoute =
     location.pathname === '/login' ||
+    location.pathname === '/forgot-password' ||
+    location.pathname === '/reset-password' ||
     location.pathname === '/superadmin/login' ||
     location.pathname.startsWith('/superadmin');
 
@@ -73,6 +78,8 @@ export default function App() {
       <Suspense fallback={<Spinner />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/superadmin/login" element={<SuperadminLogin />} />
           <Route path="/superadmin" element={<SuperadminDashboard />} />
           <Route path="*" element={<Navigate to="/superadmin/login" replace />} />
@@ -199,6 +206,14 @@ function Shell() {
   const isManager = (reports.data?.length ?? 0) > 0;
   const features = me.data?.features;
   const hasGoals = features ? !!(features.feature_performance || features.feature_kpis) : true;
+
+  if (!oidcEnabled && me.data?.mustChangePassword) {
+    return (
+      <Suspense fallback={<Spinner />}>
+        <ForcePasswordChange email={me.data.workEmail} />
+      </Suspense>
+    );
+  }
 
   return (
     <div className="hr-app">

@@ -96,6 +96,10 @@ const schema = z.object({
   /** Secret key for signing and verifying native SaaS & Superadmin JWT tokens (no production fallback). */
   JWT_SECRET: z.string().min(32).optional(),
   SUPERADMIN_SECRET: z.string().min(32).optional(),
+  PUBLIC_URL: z.preprocess(
+    (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+    z.string().url().optional(),
+  ),
 });
 
 export type Config = z.infer<typeof schema>;

@@ -181,6 +181,9 @@ export default function Login() {
               <label style={{ fontSize: '14.5px', fontWeight: 500, color: 'var(--color-fg, #e2e8f0)' }}>
                 Password
               </label>
+              <a href="/forgot-password" style={{ fontSize: '13.5px', color: '#60a5fa', textDecoration: 'none' }}>
+                Forgot password?
+              </a>
             </div>
             <input
               type="password"

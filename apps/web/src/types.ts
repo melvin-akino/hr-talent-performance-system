@@ -46,6 +46,7 @@ export interface Employee {
   roles?: string[];
   features?: TenantFeatures;
   organization?: OrganizationInfo;
+  mustChangePassword?: boolean;
 }
 
 export interface EmployeeSummary {
@@ -68,6 +69,7 @@ export interface EmployeeSummary {
   roles?: string[];
   features?: TenantFeatures;
   organization?: OrganizationInfo;
+  mustChangePassword?: boolean;
 }
 
 export type GoalState =

@@ -173,8 +173,20 @@ export class EmployeesService {
         `SELECT app.current_employee_features() AS features`,
       );
 
+      let mustChangePassword = false;
+      try {
+        const pwStateRes = await client.query<{ must_change_password: boolean }>(
+          `SELECT must_change_password FROM app.get_user_password_state($1)`,
+          [ctx.employeeId],
+        );
+        mustChangePassword = pwStateRes.rows[0]?.must_change_password ?? false;
+      } catch {
+        // Ignore on legacy/test DB snapshots without native credential state
+      }
+
       return [{
         ...res.rows[0],
+        mustChangePassword,
         roles: roles.rows.map((r) => r.code),
         organization: orgRes.rows[0] ? {
           id: orgRes.rows[0].id,
